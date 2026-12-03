@@ -1878,6 +1878,13 @@ export function MapPage() {
     // in mapActionsRef) — matches the Google Maps flow of tapping a place then Directions:
     // destination is that place, origin defaults to wherever the GPS dot currently is.
     function startDirectionsTo(point: { lat: number; lng: number; label: string }) {
+      // Without this, busPrefs.panelOpen can stay stuck `true` in the background (it's also
+      // persisted to localStorage) while this panel is open on top of it — closeDirectionsPanel
+      // never resets it, so the bus sheet pops back open on its own the moment Directions
+      // closes, and the bus button's next tap just closes a sheet the user never asked to
+      // reopen instead of opening one. Mirrors the top-right Directions button's own
+      // closeBusSheet() call, keeping "only one sheet open at once" true from every entry point.
+      closeBusSheet()
       setDestinationPoint({ lat: point.lat, lng: point.lng, label: point.label, source: 'building' })
       setDestinationInputValue(point.label)
       if (latestUserLocation) {
