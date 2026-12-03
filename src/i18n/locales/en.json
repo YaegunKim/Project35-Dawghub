@@ -243,7 +243,23 @@
     "deletedToast": "Removed {{course}}.",
     "undo": "Undo",
     "deleteFailed": "Couldn't remove the class — try again.",
-    "seeDifferentTime": "See different time"
+    "seeDifferentTime": "See different time",
+    "semester": {
+      "label": "{{term}} {{year}}",
+      "terms": {
+        "SPRING": "Spring",
+        "SUMMER": "Summer",
+        "FALL": "Fall"
+      },
+      "switcherAria": "Current semester: {{semester}}",
+      "switchModalTitle": "Switch semester",
+      "addSemester": "Add semester",
+      "addModalTitle": "Add a semester",
+      "year": "Year",
+      "term": "Term",
+      "confirm": "Add",
+      "removeAria": "Remove {{semester}}"
+    }
   },
   "map": {
     "placeholder": "Live UGA bus locations",

@@ -18,6 +18,7 @@ type FriendClassEntry = {
   location: string | null
   locationLat: number | null
   locationLng: number | null
+  semester: string | null
 }
 
 function isCognitoIdentity(identity: unknown): identity is AppSyncIdentityCognito {
@@ -68,5 +69,6 @@ export const handler: AppSyncResolverHandler<Args, FriendClassEntry[]> = async (
     location: item.location ?? null,
     locationLat: item.locationLat ?? null,
     locationLng: item.locationLng ?? null,
+    semester: item.semester ?? null,
   }))
 }

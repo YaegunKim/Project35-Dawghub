@@ -10,6 +10,7 @@ import { client } from '../../lib/amplifyClient'
 import { FRIEND_SCHEDULE_KEY, FRIENDSHIPS_KEY } from '../../lib/queryKeys'
 import { DAYS, PX_PER_HOUR, DEFAULT_START_HOUR, DEFAULT_END_HOUR, toMinutes, colorForCourse, formatHour, layoutDay } from '../../lib/scheduleGrid'
 import type { Day } from '../../lib/scheduleGrid'
+import { currentSemesterId } from '../../lib/semester'
 import type { Schema } from '../../../amplify/data/resource'
 import { S } from './FriendSchedulePage.style'
 
@@ -23,6 +24,7 @@ type FriendEntry = {
   startTime: string
   endTime: string
   location: string | null
+  semester: string | null
 }
 
 function normalize(raw: NonNullable<Schema['FriendClassEntry']['type']>): FriendEntry | null {
@@ -36,6 +38,7 @@ function normalize(raw: NonNullable<Schema['FriendClassEntry']['type']>): Friend
     startTime: raw.startTime,
     endTime: raw.endTime,
     location: raw.location ?? null,
+    semester: raw.semester ?? null,
   }
 }
 
@@ -62,10 +65,17 @@ export function FriendSchedulePage() {
     enabled: friendUserId.length > 0,
   })
 
-  const entries = useMemo(
-    () => rawEntries.filter((e): e is NonNullable<typeof e> => e !== null).map(normalize).filter((e): e is FriendEntry => e !== null),
-    [rawEntries],
-  )
+  // Always shows the friend's real current semester, regardless of which semester the viewer
+  // has selected on their own Schedule tab (not fetchable for a friend, and not meaningful
+  // here) — a friend-side semester selector is a reasonable follow-up, out of scope for now.
+  const entries = useMemo(() => {
+    const today = currentSemesterId()
+    return rawEntries
+      .filter((e): e is NonNullable<typeof e> => e !== null)
+      .map(normalize)
+      .filter((e): e is FriendEntry => e !== null)
+      .filter((e) => (e.semester ?? today) === today)
+  }, [rawEntries])
 
   const { rangeStartHour, rangeEndHour } = useMemo(() => {
     if (entries.length === 0) return { rangeStartHour: DEFAULT_START_HOUR, rangeEndHour: DEFAULT_END_HOUR }

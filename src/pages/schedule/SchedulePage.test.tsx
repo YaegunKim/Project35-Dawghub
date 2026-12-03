@@ -1,10 +1,14 @@
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as reactRouterDom from 'react-router-dom'
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { renderWithProviders } from '../../test/renderWithProviders'
 import { SchedulePage } from './SchedulePage'
+import i18n from '../../i18n'
+import { buildSemesterId, currentSemesterId, formatSemesterId } from '../../lib/semester'
 import type { Schema } from '../../../amplify/data/resource'
+
+const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 
 type ClassEntry = Schema['ClassEntry']['type']
 
@@ -193,5 +197,83 @@ describe('SchedulePage meeting detail — "See different time" + Get Directions'
     await userEvent.click(await screen.findByText('CSCI4300'))
 
     expect(screen.queryByRole('button', { name: 'Directions' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SchedulePage semester switcher', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('filters the grid to the selected semester, and switching reveals the other', async () => {
+    const thisSemester = currentSemesterId()
+    const otherSemester = buildSemesterId(Number(thisSemester.split('-')[0]) + 5, 'FALL')
+    mockEntries = [
+      entry({ id: 'a', courseCode: 'CSCI4300', semester: thisSemester }),
+      entry({ id: 'b', courseCode: 'MATH2250', semester: otherSemester }),
+    ]
+    renderWithProviders(<SchedulePage />)
+
+    expect(await screen.findByText('CSCI4300')).toBeInTheDocument()
+    expect(screen.queryByText('MATH2250')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByText(formatSemesterId(thisSemester, t)).closest('button') as HTMLElement)
+    await userEvent.click(await screen.findByText(formatSemesterId(otherSemester, t)))
+
+    expect(await screen.findByText('MATH2250')).toBeInTheDocument()
+    expect(screen.queryByText('CSCI4300')).not.toBeInTheDocument()
+  })
+
+  it('adding a semester switches to a new empty one, and a class created there is tagged with it', async () => {
+    mockEntries = []
+    const { container } = renderWithProviders(<SchedulePage />)
+
+    const todayLabel = formatSemesterId(currentSemesterId(), t)
+    await userEvent.click(screen.getByText(todayLabel).closest('button') as HTMLElement)
+    await userEvent.click(await screen.findByText('+ Add semester'))
+
+    const futureYear = new Date().getFullYear() + 2
+    const [yearSelect, termSelect] = screen.getAllByRole('combobox')
+    await userEvent.selectOptions(yearSelect, String(futureYear))
+    await userEvent.selectOptions(termSelect, 'SPRING')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+    expect(await screen.findByText('No classes yet. Add your first one!')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add class' }))
+    await userEvent.click(screen.getByText(/Add manually/))
+    await userEvent.type(screen.getByPlaceholderText('Course code (e.g. CSCI 4300)'), 'CSCI9999')
+    const timeInputs = container.querySelectorAll('input[type="time"]')
+    fireEvent.change(timeInputs[0], { target: { value: '09:00' } })
+    fireEvent.change(timeInputs[1], { target: { value: '10:00' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    // Visible immediately while the new semester is selected — if the create had been
+    // stamped with the wrong semester, visibleEntries' filter would hide it and the empty
+    // state would still show instead.
+    expect(await screen.findByText('CSCI9999')).toBeInTheDocument()
+  })
+
+  it('removes an empty added semester from the switcher and falls back to today', async () => {
+    mockEntries = []
+    renderWithProviders(<SchedulePage />)
+
+    const todayLabel = formatSemesterId(currentSemesterId(), t)
+    await userEvent.click(screen.getByText(todayLabel).closest('button') as HTMLElement)
+    await userEvent.click(await screen.findByText('+ Add semester'))
+
+    const futureYear = new Date().getFullYear() + 2
+    const [yearSelect, termSelect] = screen.getAllByRole('combobox')
+    await userEvent.selectOptions(yearSelect, String(futureYear))
+    await userEvent.selectOptions(termSelect, 'SUMMER')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+    const newLabel = formatSemesterId(buildSemesterId(futureYear, 'SUMMER'), t)
+    await userEvent.click(screen.getByText(newLabel).closest('button') as HTMLElement)
+    const modalBody = screen.getByText('Switch semester').closest('div')?.parentElement as HTMLElement
+    await userEvent.click(within(modalBody).getByRole('button', { name: `Remove ${newLabel}` }))
+
+    expect(within(modalBody).queryByText(newLabel)).not.toBeInTheDocument()
+    expect(within(modalBody).getByText(todayLabel)).toBeInTheDocument()
   })
 })

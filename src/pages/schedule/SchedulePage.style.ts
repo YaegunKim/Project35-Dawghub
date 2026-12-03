@@ -619,6 +619,96 @@ export const S = {
       background: var(--bg);
     }
   `,
+  SemesterRow: styled.div`
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  `,
+  SemesterButton: styled.button`
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: ${radius.pill};
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    max-width: 100%;
+    overflow: hidden;
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    svg {
+      flex-shrink: 0;
+      width: 10px;
+      height: 10px;
+      color: var(--text-muted);
+    }
+  `,
+  SemesterModalList: styled.div`
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  `,
+  SemesterOptionRow: styled.div`
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  `,
+  SemesterOptionButton: styled.button<{ $selected: boolean }>`
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    padding: 10px 12px;
+    border: none;
+    border-radius: ${radius.sm};
+    background: ${({ $selected }) => ($selected ? 'var(--bg)' : 'transparent')};
+    color: ${({ $selected }) => ($selected ? 'var(--accent)' : 'var(--text)')};
+    font: inherit;
+    font-size: 14px;
+    font-weight: ${({ $selected }) => ($selected ? '700' : '500')};
+    cursor: pointer;
+
+    &:hover {
+      background: var(--bg);
+    }
+  `,
+  SemesterAddRow: styled.button`
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    margin-top: 6px;
+    padding: 10px 12px;
+    border: none;
+    border-radius: ${radius.sm};
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--bg);
+    }
+  `,
+  SemesterAddForm: styled.div`
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  `,
   Fab: styled.button`
     width: 56px;
     height: 56px;

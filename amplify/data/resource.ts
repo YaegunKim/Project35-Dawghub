@@ -92,6 +92,10 @@ const schema = a.schema({
       location: a.string(),
       locationLat: a.float(),
       locationLng: a.float(),
+      // Semester tag ("2026-FALL" shape, see src/lib/semester.ts) — optional so pre-existing
+      // rows from before this field existed stay valid; the frontend treats a missing value
+      // as "whichever semester is current right now" rather than requiring a backfill.
+      semester: a.string(),
     })
     .authorization((allow) => [allow.owner()]),
 
@@ -275,6 +279,7 @@ const schema = a.schema({
     location: a.string(),
     locationLat: a.float(),
     locationLng: a.float(),
+    semester: a.string(),
   }),
 
   // Reads a friend's class schedule. ClassEntry stays allow.owner()-only for

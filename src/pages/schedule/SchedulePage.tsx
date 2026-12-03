@@ -18,7 +18,16 @@ import { FriendsDrawer } from '../../app/AppShell/FriendsDrawer'
 import { client } from '../../lib/amplifyClient'
 import { fetchUgaBuildings } from '../../lib/ugaBuildings'
 import { UGA_SUBJECTS } from '../../lib/ugaSubjects'
+import { useFavorites } from '../../lib/useFavorites'
 import { CLASS_ENTRIES_KEY } from '../../lib/queryKeys'
+import {
+  SEMESTER_TERMS,
+  buildSemesterId,
+  compareSemesterIds,
+  currentSemesterId,
+  formatSemesterId,
+  type SemesterTerm,
+} from '../../lib/semester'
 import { DAYS, PX_PER_HOUR, DEFAULT_START_HOUR, DEFAULT_END_HOUR, toMinutes, colorForCourse, formatHour, layoutDay } from '../../lib/scheduleGrid'
 import type { Day, LaidOutEntry } from '../../lib/scheduleGrid'
 import { buildClassMapIntent, type ScheduleDraft } from '../../lib/scheduleLocationPick'
@@ -31,6 +40,8 @@ type ClassEntry = Schema['ClassEntry']['type']
 
 const SEARCH_PAGE_SIZE = 20
 const LEVEL_OPTIONS = ['1', '2', '3', '4', '5'] as const
+const SEMESTER_STORAGE_KEY = 'dawghub:schedule:semester'
+const ADDED_SEMESTERS_STORAGE_KEY = 'dawghub:schedule:addedSemesters'
 
 function ratingColor(score: number) {
   const clamped = Math.min(5, Math.max(1, score))
@@ -254,6 +265,31 @@ export function SchedulePage() {
       return data
     },
   })
+  // The semester the grid is currently showing/adding classes under. Persisted to localStorage
+  // (not an Amplify model) — same "pure display setting, no cross-device sync needed" reasoning
+  // CLAUDE.md documents for the Map tab's layer selections. A ClassEntry with no semester tag
+  // (every row created before this feature existed) is treated as belonging to whichever
+  // semester is current right now, so pre-existing schedules don't appear to vanish.
+  const todaySemester = useMemo(() => currentSemesterId(), [])
+  const [selectedSemester, setSelectedSemester] = useState<string>(
+    () => localStorage.getItem(SEMESTER_STORAGE_KEY) || currentSemesterId(),
+  )
+  useEffect(() => {
+    localStorage.setItem(SEMESTER_STORAGE_KEY, selectedSemester)
+  }, [selectedSemester])
+  // Semesters the user explicitly created via "+ Add semester" but hasn't added any class to
+  // yet — entries-derived semesters don't need this, but an empty one would otherwise vanish
+  // from the switcher on reload since nothing in the database would reference it.
+  const addedSemesters = useFavorites(ADDED_SEMESTERS_STORAGE_KEY)
+  const [showSemesterModal, setShowSemesterModal] = useState(false)
+  const [showAddSemesterForm, setShowAddSemesterForm] = useState(false)
+  const [addYear, setAddYear] = useState(() => new Date().getFullYear())
+  const [addTerm, setAddTerm] = useState<SemesterTerm>('FALL')
+  const yearOptions = useMemo(() => {
+    const base = new Date().getFullYear()
+    return [base - 1, base, base + 1, base + 2]
+  }, [])
+
   const [showForm, setShowForm] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [showFabMenu, setShowFabMenu] = useState(false)
@@ -331,28 +367,69 @@ export function SchedulePage() {
 
 
 
+  const visibleEntries = useMemo(
+    () => entries.filter((entry) => (entry.semester ?? todaySemester) === selectedSemester),
+    [entries, todaySemester, selectedSemester],
+  )
+
+  // Every semester with at least one class, plus any explicitly-added-but-still-empty
+  // semester and whichever one is currently selected (so it's never missing from its own
+  // switcher), sorted chronologically.
+  const knownSemesters = useMemo(() => {
+    const ids = new Set<string>()
+    for (const entry of entries) ids.add(entry.semester ?? todaySemester)
+    for (const id of addedSemesters.favorites) ids.add(id)
+    ids.add(selectedSemester)
+    return Array.from(ids).sort(compareSemesterIds)
+  }, [entries, addedSemesters.favorites, todaySemester, selectedSemester])
+
+  function isRemovableSemester(id: string) {
+    if (!addedSemesters.isFavorite(id)) return false
+    return !entries.some((entry) => (entry.semester ?? todaySemester) === id)
+  }
+
+  function handleSelectSemester(id: string) {
+    setSelectedSemester(id)
+    setShowSemesterModal(false)
+    setShowAddSemesterForm(false)
+  }
+
+  function handleRemoveSemester(id: string, event: { stopPropagation: () => void }) {
+    event.stopPropagation()
+    addedSemesters.toggleFavorite(id)
+    if (id === selectedSemester) setSelectedSemester(todaySemester)
+  }
+
+  function handleConfirmAddSemester() {
+    const id = buildSemesterId(addYear, addTerm)
+    if (!addedSemesters.isFavorite(id)) addedSemesters.toggleFavorite(id)
+    setSelectedSemester(id)
+    setShowAddSemesterForm(false)
+    setShowSemesterModal(false)
+  }
+
   const { rangeStartHour, rangeEndHour } = useMemo(() => {
-    if (entries.length === 0) return { rangeStartHour: DEFAULT_START_HOUR, rangeEndHour: DEFAULT_END_HOUR }
-    const starts = entries.map((entry) => toMinutes(entry.startTime))
-    const ends = entries.map((entry) => toMinutes(entry.endTime))
+    if (visibleEntries.length === 0) return { rangeStartHour: DEFAULT_START_HOUR, rangeEndHour: DEFAULT_END_HOUR }
+    const starts = visibleEntries.map((entry) => toMinutes(entry.startTime))
+    const ends = visibleEntries.map((entry) => toMinutes(entry.endTime))
     return {
       rangeStartHour: Math.min(DEFAULT_START_HOUR, Math.floor(Math.min(...starts) / 60)),
       rangeEndHour: Math.max(DEFAULT_END_HOUR, Math.ceil(Math.max(...ends) / 60)),
     }
-  }, [entries])
+  }, [visibleEntries])
 
   const totalHours = rangeEndHour - rangeStartHour
   const hourMarks = Array.from({ length: totalHours + 1 }, (_, i) => rangeStartHour + i)
 
   const entriesByDay = useMemo(() => {
     const map = new Map<Day, LaidOutEntry<ClassEntry>[]>()
-    for (const d of DAYS) map.set(d, layoutDay(entries.filter((entry) => entry.day === d)))
+    for (const d of DAYS) map.set(d, layoutDay(visibleEntries.filter((entry) => entry.day === d)))
     return map
-  }, [entries])
+  }, [visibleEntries])
 
-  const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null
+  const selectedEntry = visibleEntries.find((entry) => entry.id === selectedId) ?? null
   const selectedCourseEntries = selectedEntry
-    ? entries
+    ? visibleEntries
         .filter((entry) => entry.courseCode === selectedEntry.courseCode)
         .sort((a, b) => DAYS.indexOf(a.day as Day) - DAYS.indexOf(b.day as Day) || a.startTime.localeCompare(b.startTime))
     : []
@@ -375,6 +452,7 @@ export function SchedulePage() {
       location: location.trim() || undefined,
       locationLat: locationLat ?? undefined,
       locationLng: locationLng ?? undefined,
+      semester: selectedSemester,
     })
     if (data) {
       queryClient.setQueryData<ClassEntry[]>(CLASS_ENTRIES_KEY, (prev) => [...(prev ?? []), data])
@@ -408,6 +486,7 @@ export function SchedulePage() {
         location?: string
         locationLat?: number
         locationLng?: number
+        semester?: string
       }
     >,
   ) {
@@ -419,7 +498,7 @@ export function SchedulePage() {
   }
 
   async function handleDelete(courseCode: string) {
-    const toDelete = entries.filter((entry) => entry.courseCode === courseCode)
+    const toDelete = visibleEntries.filter((entry) => entry.courseCode === courseCode)
     const snapshot = toDelete.map((entry) => ({
       courseCode: entry.courseCode,
       title: entry.title ?? undefined,
@@ -429,6 +508,7 @@ export function SchedulePage() {
       location: entry.location ?? undefined,
       locationLat: entry.locationLat ?? undefined,
       locationLng: entry.locationLng ?? undefined,
+      semester: entry.semester ?? undefined,
     }))
 
     // Optimistic removal for an immediate response; undo re-creates these entries (with new
@@ -574,6 +654,7 @@ export function SchedulePage() {
           startTime: meeting.startTime,
           endTime: meeting.endTime,
           location: [meeting.building, meeting.room].filter(Boolean).join(' ') || undefined,
+          semester: selectedSemester,
         }),
       ),
     )
@@ -760,7 +841,94 @@ export function SchedulePage() {
           <PageTitle>{t('nav.schedule')}</PageTitle>
           <FriendsDrawer />
         </S.TitleRow>
+        <S.SemesterRow>
+          <S.SemesterButton
+            type="button"
+            onClick={() => setShowSemesterModal(true)}
+            aria-label={t('schedule.semester.switcherAria', { semester: formatSemesterId(selectedSemester, t) })}
+          >
+            <span>{formatSemesterId(selectedSemester, t)}</span>
+            <FontAwesomeIcon icon={faChevronDown} />
+          </S.SemesterButton>
+        </S.SemesterRow>
       </S.Padded>
+
+      {showSemesterModal && (
+        <Modal
+          onClose={() => {
+            setShowSemesterModal(false)
+            setShowAddSemesterForm(false)
+          }}
+          maxWidth="360px"
+        >
+          <S.DetailBody>
+            <S.PanelHeader>
+              <S.DetailCourse>{t('schedule.semester.switchModalTitle')}</S.DetailCourse>
+              <IconButton
+                type="button"
+                onClick={() => {
+                  setShowSemesterModal(false)
+                  setShowAddSemesterForm(false)
+                }}
+                aria-label={t('schedule.close')}
+              >
+                ×
+              </IconButton>
+            </S.PanelHeader>
+
+            <S.SemesterModalList>
+              {knownSemesters.map((id) => (
+                <S.SemesterOptionRow key={id}>
+                  <S.SemesterOptionButton
+                    type="button"
+                    $selected={id === selectedSemester}
+                    onClick={() => handleSelectSemester(id)}
+                  >
+                    {formatSemesterId(id, t)}
+                  </S.SemesterOptionButton>
+                  {isRemovableSemester(id) && (
+                    <IconButton
+                      type="button"
+                      onClick={(event) => handleRemoveSemester(id, event)}
+                      aria-label={t('schedule.semester.removeAria', { semester: formatSemesterId(id, t) })}
+                    >
+                      ×
+                    </IconButton>
+                  )}
+                </S.SemesterOptionRow>
+              ))}
+            </S.SemesterModalList>
+
+            {!showAddSemesterForm ? (
+              <S.SemesterAddRow type="button" onClick={() => setShowAddSemesterForm(true)}>
+                + {t('schedule.semester.addSemester')}
+              </S.SemesterAddRow>
+            ) : (
+              <S.SemesterAddForm>
+                <S.Row>
+                  <Select value={addYear} onChange={(event) => setAddYear(Number(event.target.value))}>
+                    {yearOptions.map((year) => (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select value={addTerm} onChange={(event) => setAddTerm(event.target.value as SemesterTerm)}>
+                    {SEMESTER_TERMS.map((term) => (
+                      <option key={term} value={term}>
+                        {t(`schedule.semester.terms.${term}`)}
+                      </option>
+                    ))}
+                  </Select>
+                </S.Row>
+                <Button type="button" onClick={handleConfirmAddSemester}>
+                  {t('schedule.semester.confirm')}
+                </Button>
+              </S.SemesterAddForm>
+            )}
+          </S.DetailBody>
+        </Modal>
+      )}
 
       {showForm && (
         <Modal onClose={() => setShowForm(false)} maxWidth="400px">
@@ -1116,7 +1284,7 @@ export function SchedulePage() {
         </Modal>
       )}
 
-      {entries.length === 0 && (
+      {visibleEntries.length === 0 && (
         <S.Padded>
           <EmptyState>{loading ? t('schedule.loading') : t('schedule.empty')}</EmptyState>
         </S.Padded>
