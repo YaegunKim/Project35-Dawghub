@@ -281,8 +281,7 @@ export function SchedulePage() {
   // yet — entries-derived semesters don't need this, but an empty one would otherwise vanish
   // from the switcher on reload since nothing in the database would reference it.
   const addedSemesters = useFavorites(ADDED_SEMESTERS_STORAGE_KEY)
-  const [showSemesterModal, setShowSemesterModal] = useState(false)
-  const [showAddSemesterForm, setShowAddSemesterForm] = useState(false)
+  const [showAddSemesterModal, setShowAddSemesterModal] = useState(false)
   const [addYear, setAddYear] = useState(() => new Date().getFullYear())
   const [addTerm, setAddTerm] = useState<SemesterTerm>('FALL')
   const yearOptions = useMemo(() => {
@@ -388,12 +387,6 @@ export function SchedulePage() {
     return !entries.some((entry) => (entry.semester ?? todaySemester) === id)
   }
 
-  function handleSelectSemester(id: string) {
-    setSelectedSemester(id)
-    setShowSemesterModal(false)
-    setShowAddSemesterForm(false)
-  }
-
   function handleRemoveSemester(id: string, event: { stopPropagation: () => void }) {
     event.stopPropagation()
     addedSemesters.toggleFavorite(id)
@@ -404,8 +397,7 @@ export function SchedulePage() {
     const id = buildSemesterId(addYear, addTerm)
     if (!addedSemesters.isFavorite(id)) addedSemesters.toggleFavorite(id)
     setSelectedSemester(id)
-    setShowAddSemesterForm(false)
-    setShowSemesterModal(false)
+    setShowAddSemesterModal(false)
   }
 
   const { rangeStartHour, rangeEndHour } = useMemo(() => {
@@ -841,91 +833,64 @@ export function SchedulePage() {
           <PageTitle>{t('nav.schedule')}</PageTitle>
           <FriendsDrawer />
         </S.TitleRow>
-        <S.SemesterRow>
-          <S.SemesterButton
+        <S.SemesterScrollRow>
+          {knownSemesters.map((id) => (
+            <S.SemesterChip
+              key={id}
+              type="button"
+              $selected={id === selectedSemester}
+              onClick={() => setSelectedSemester(id)}
+            >
+              <span>{formatSemesterId(id, t)}</span>
+              {isRemovableSemester(id) && (
+                <S.SemesterChipRemove
+                  type="button"
+                  onClick={(event) => handleRemoveSemester(id, event)}
+                  aria-label={t('schedule.semester.removeAria', { semester: formatSemesterId(id, t) })}
+                >
+                  ×
+                </S.SemesterChipRemove>
+              )}
+            </S.SemesterChip>
+          ))}
+          <S.SemesterAddChip
             type="button"
-            onClick={() => setShowSemesterModal(true)}
-            aria-label={t('schedule.semester.switcherAria', { semester: formatSemesterId(selectedSemester, t) })}
+            onClick={() => setShowAddSemesterModal(true)}
+            aria-label={t('schedule.semester.addSemester')}
           >
-            <span>{formatSemesterId(selectedSemester, t)}</span>
-            <FontAwesomeIcon icon={faChevronDown} />
-          </S.SemesterButton>
-        </S.SemesterRow>
+            +
+          </S.SemesterAddChip>
+        </S.SemesterScrollRow>
       </S.Padded>
 
-      {showSemesterModal && (
-        <Modal
-          onClose={() => {
-            setShowSemesterModal(false)
-            setShowAddSemesterForm(false)
-          }}
-          maxWidth="360px"
-        >
+      {showAddSemesterModal && (
+        <Modal onClose={() => setShowAddSemesterModal(false)} maxWidth="320px">
           <S.DetailBody>
             <S.PanelHeader>
-              <S.DetailCourse>{t('schedule.semester.switchModalTitle')}</S.DetailCourse>
-              <IconButton
-                type="button"
-                onClick={() => {
-                  setShowSemesterModal(false)
-                  setShowAddSemesterForm(false)
-                }}
-                aria-label={t('schedule.close')}
-              >
+              <S.DetailCourse>{t('schedule.semester.addModalTitle')}</S.DetailCourse>
+              <IconButton type="button" onClick={() => setShowAddSemesterModal(false)} aria-label={t('schedule.close')}>
                 ×
               </IconButton>
             </S.PanelHeader>
-
-            <S.SemesterModalList>
-              {knownSemesters.map((id) => (
-                <S.SemesterOptionRow key={id}>
-                  <S.SemesterOptionButton
-                    type="button"
-                    $selected={id === selectedSemester}
-                    onClick={() => handleSelectSemester(id)}
-                  >
-                    {formatSemesterId(id, t)}
-                  </S.SemesterOptionButton>
-                  {isRemovableSemester(id) && (
-                    <IconButton
-                      type="button"
-                      onClick={(event) => handleRemoveSemester(id, event)}
-                      aria-label={t('schedule.semester.removeAria', { semester: formatSemesterId(id, t) })}
-                    >
-                      ×
-                    </IconButton>
-                  )}
-                </S.SemesterOptionRow>
-              ))}
-            </S.SemesterModalList>
-
-            {!showAddSemesterForm ? (
-              <S.SemesterAddRow type="button" onClick={() => setShowAddSemesterForm(true)}>
-                + {t('schedule.semester.addSemester')}
-              </S.SemesterAddRow>
-            ) : (
-              <S.SemesterAddForm>
-                <S.Row>
-                  <Select value={addYear} onChange={(event) => setAddYear(Number(event.target.value))}>
-                    {yearOptions.map((year) => (
-                      <option key={year} value={year}>
-                        {year}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select value={addTerm} onChange={(event) => setAddTerm(event.target.value as SemesterTerm)}>
-                    {SEMESTER_TERMS.map((term) => (
-                      <option key={term} value={term}>
-                        {t(`schedule.semester.terms.${term}`)}
-                      </option>
-                    ))}
-                  </Select>
-                </S.Row>
-                <Button type="button" onClick={handleConfirmAddSemester}>
-                  {t('schedule.semester.confirm')}
-                </Button>
-              </S.SemesterAddForm>
-            )}
+            <S.Row>
+              <Select value={addYear} onChange={(event) => setAddYear(Number(event.target.value))}>
+                {yearOptions.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </Select>
+              <Select value={addTerm} onChange={(event) => setAddTerm(event.target.value as SemesterTerm)}>
+                {SEMESTER_TERMS.map((term) => (
+                  <option key={term} value={term}>
+                    {t(`schedule.semester.terms.${term}`)}
+                  </option>
+                ))}
+              </Select>
+            </S.Row>
+            <Button type="button" onClick={handleConfirmAddSemester}>
+              {t('schedule.semester.confirm')}
+            </Button>
           </S.DetailBody>
         </Modal>
       )}

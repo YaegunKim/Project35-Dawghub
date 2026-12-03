@@ -251,8 +251,6 @@
         "SUMMER": "여름학기",
         "FALL": "가을학기"
       },
-      "switcherAria": "현재 학기: {{semester}}",
-      "switchModalTitle": "학기 변경",
       "addSemester": "학기 추가",
       "addModalTitle": "학기 추가하기",
       "year": "연도",

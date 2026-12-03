@@ -619,95 +619,67 @@ export const S = {
       background: var(--bg);
     }
   `,
-  SemesterRow: styled.div`
+  // A horizontally-scrolling row of semester chips (Coursicle/iOS-tab-bar style) instead of a
+  // tap-to-open switcher — every known semester is visible/reachable by swiping sideways.
+  SemesterScrollRow: styled.div`
     display: flex;
     align-items: center;
     gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   `,
-  SemesterButton: styled.button`
+  SemesterChip: styled.button<{ $selected: boolean }>`
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    flex-shrink: 0;
     padding: 6px 12px;
     border-radius: ${radius.pill};
-    border: 1px solid var(--border);
-    background: var(--bg-elevated);
-    color: var(--text);
+    border: 1px solid ${({ $selected }) => ($selected ? 'var(--accent)' : 'var(--border)')};
+    background: ${({ $selected }) => ($selected ? 'var(--accent)' : 'var(--bg-elevated)')};
+    color: ${({ $selected }) => ($selected ? 'var(--accent-contrast)' : 'var(--text)')};
     font: inherit;
     font-size: 13px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
-    max-width: 100%;
-    overflow: hidden;
-
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    svg {
-      flex-shrink: 0;
-      width: 10px;
-      height: 10px;
-      color: var(--text-muted);
-    }
   `,
-  SemesterModalList: styled.div`
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  `,
-  SemesterOptionRow: styled.div`
-    display: flex;
+  SemesterChipRemove: styled.button`
+    display: inline-flex;
     align-items: center;
-    gap: 4px;
-  `,
-  SemesterOptionButton: styled.button<{ $selected: boolean }>`
-    flex: 1;
-    min-width: 0;
-    text-align: left;
-    padding: 10px 12px;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    padding: 0;
     border: none;
-    border-radius: ${radius.sm};
-    background: ${({ $selected }) => ($selected ? 'var(--bg)' : 'transparent')};
-    color: ${({ $selected }) => ($selected ? 'var(--accent)' : 'var(--text)')};
-    font: inherit;
-    font-size: 14px;
-    font-weight: ${({ $selected }) => ($selected ? '700' : '500')};
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3);
+    color: inherit;
+    font-size: 10px;
+    line-height: 1;
     cursor: pointer;
-
-    &:hover {
-      background: var(--bg);
-    }
   `,
-  SemesterAddRow: styled.button`
-    display: flex;
+  SemesterAddChip: styled.button`
+    display: inline-flex;
     align-items: center;
-    gap: 6px;
-    width: 100%;
-    margin-top: 6px;
-    padding: 10px 12px;
-    border: none;
-    border-radius: ${radius.sm};
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 1px dashed var(--border);
     background: transparent;
-    color: var(--accent);
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
+    color: var(--text-muted);
+    font-size: 15px;
+    line-height: 1;
     cursor: pointer;
-
-    &:hover {
-      background: var(--bg);
-    }
-  `,
-  SemesterAddForm: styled.div`
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 6px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
   `,
   Fab: styled.button`
     width: 56px;

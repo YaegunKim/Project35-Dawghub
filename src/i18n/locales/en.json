@@ -251,8 +251,6 @@
         "SUMMER": "Summer",
         "FALL": "Fall"
       },
-      "switcherAria": "Current semester: {{semester}}",
-      "switchModalTitle": "Switch semester",
       "addSemester": "Add semester",
       "addModalTitle": "Add a semester",
       "year": "Year",
