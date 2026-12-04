@@ -9,6 +9,7 @@
 import { client } from './amplifyClient'
 import { athensDayOfWeek, athensMinuteOfDay } from './busStats'
 import { AVERAGE_BUS_SPEED_METERS_PER_SECOND, distanceAlongLoopMeters, locateBusOnRoute, type PassioBus, type PassioRoute } from './passio'
+import type { Schema } from '../../amplify/data/resource'
 
 export type SegmentHourStat = {
   fromStopId: string
@@ -58,16 +59,30 @@ const MIN_CYCLES_FOR_WINDOW = 3
 export const CONFIDENT_CYCLES_FOR_WINDOW = 5
 
 export async function fetchRouteScheduleStats(routeName: string): Promise<RouteScheduleStats | null> {
-  // Explicit apiKey mode — this table is public, non-sensitive aggregate schedule data (see
-  // resource.ts's authorization comment), and the default 'userPool' mode would otherwise make
-  // every stop-popup open depend on fetchAuthSession() resolving a live Cognito session
-  // (including an Identity Pool credentials round trip), which MapStopPopup has no reason to
-  // wait on or be broken by.
-  const { data } = await client.models.RouteScheduleStat.list({
-    filter: { routeName: { eq: routeName } },
-    authMode: 'apiKey',
-  })
-  if (data.length === 0) return null
+  // list()'s filter runs over a DynamoDB Scan (RouteScheduleStat has no index on routeName),
+  // which pages by how many items it *scanned* before the filter, not how many matched — one
+  // page can easily come back with only 1-2 of this route's ~31 rows if most of what the scan
+  // happened to read first belonged to other routes, with plenty more matches sitting past that
+  // page's nextToken. Confirmed directly: an unpaginated call here surfaced only 2 of Health
+  // Science's 7 weekday rows even though all 7 existed. Walk every page, same as
+  // BusDataDebugPanel's fetchAllBusStopArrivals.
+  const rows: NonNullable<Schema['RouteScheduleStat']['type']>[] = []
+  let nextToken: string | null | undefined
+  do {
+    // Explicit apiKey mode — this table is public, non-sensitive aggregate schedule data (see
+    // resource.ts's authorization comment), and the default 'userPool' mode would otherwise make
+    // every stop-popup open depend on fetchAuthSession() resolving a live Cognito session
+    // (including an Identity Pool credentials round trip), which MapStopPopup has no reason to
+    // wait on or be broken by.
+    const { data, nextToken: next } = await client.models.RouteScheduleStat.list({
+      filter: { routeName: { eq: routeName } },
+      authMode: 'apiKey',
+      nextToken,
+    })
+    rows.push(...data)
+    nextToken = next
+  } while (nextToken)
+  if (rows.length === 0) return null
 
   const weekday: RouteWeekdayWindow[] = Array.from({ length: 7 }, (_, day) => ({
     weekday: day,
@@ -77,7 +92,7 @@ export async function fetchRouteScheduleStats(routeName: string): Promise<RouteS
   }))
   const hour: RouteHourStat[] = []
 
-  data.forEach((row) => {
+  rows.forEach((row) => {
     if (row.kind === 'WEEKDAY' && row.weekday != null) {
       weekday[row.weekday] = {
         weekday: row.weekday,
