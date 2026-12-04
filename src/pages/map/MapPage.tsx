@@ -54,7 +54,7 @@ import {
 } from '../../lib/mapLayerPrefs'
 import { computeStopArrivals, fetchUgaBuses, fetchUgaRoutesAndStops, type PassioBus, type PassioRoute } from '../../lib/passio'
 import { formatClockTime, formatMinuteOfDay } from '../../lib/busStats'
-import { fetchRouteScheduleStats } from '../../lib/busScheduleStats'
+import { CONFIDENT_CYCLES_FOR_WINDOW, fetchRouteScheduleStats } from '../../lib/busScheduleStats'
 import { DAYS } from '../../lib/scheduleGrid'
 import {
   campusRelevantAthensRouteIds as computeCampusRelevantAthensRouteIds,
@@ -2913,10 +2913,10 @@ export function MapPage() {
                           : dayWindow.cycleCount > 0
                             ? t('map.bus.scheduleNotEnoughData')
                             : t('map.bus.scheduleNoService')}
-                        {/* Mirrors busScheduleStats.ts's own getServiceState "confident" check
-                            (cycleCount >= MIN_CYCLES_FOR_WINDOW * 2) — a window built from just
-                            barely enough cycles to compute at all is still shown, just flagged. */}
-                        {dayWindow.firstDepartureMinute != null && dayWindow.cycleCount < 6 && (
+                        {/* Mirrors busScheduleStats.ts's own getServiceState "confident" check —
+                            a window built from just barely enough days to compute at all is
+                            still shown, just flagged. */}
+                        {dayWindow.firstDepartureMinute != null && dayWindow.cycleCount < CONFIDENT_CYCLES_FOR_WINDOW && (
                           <S.ScheduleLowConfidence> · {t('map.bus.scheduleLowConfidence')}</S.ScheduleLowConfidence>
                         )}
                       </S.ScheduleRowValue>

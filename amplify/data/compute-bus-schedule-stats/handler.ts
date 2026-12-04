@@ -60,17 +60,29 @@ function median(values: number[]): number | null {
   return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
 }
 
-// Trimmed percentile rather than a flat min/max for "first departure"/"last arrival" — a
-// single early pull-out-of-service or late straggler shouldn't singlehandedly define what a
-// rider should expect, the same reason median is used elsewhere in this file.
-function percentile(values: number[], p: number): number | null {
-  if (values.length < MIN_SAMPLES) return null
-  const sorted = [...values].sort((a, b) => a - b)
-  const index = (sorted.length - 1) * p
-  const lower = Math.floor(index)
-  const upper = Math.ceil(index)
-  if (lower === upper) return sorted[lower]
-  return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower)
+type DayExtremes = { first: number; last: number }
+
+// One route/weekday can have hundreds of cycles (several vehicles each looping every ~15min
+// all day) — pooling every cycle's own start/end minute together and taking a percentile of
+// *that* (an earlier version of this function did exactly that) answers "how early does a
+// bus leave at some point during the day" for an arbitrary loop, not "what time does service
+// start" — with enough midday cycles in the pool, a 10th-percentile cutoff lands mid-morning,
+// nowhere near the actual first departure. Collapsing to one (first, last) pair per calendar
+// day first, then taking the median across days, answers the actual question and is still
+// robust to one single early-pullout or late-straggler day the same way a percentile was meant
+// to be.
+function perDayExtremes(cycles: Cycle[]): DayExtremes[] {
+  const byDate = new Map<string, DayExtremes>()
+  cycles.forEach((cycle) => {
+    const existing = byDate.get(cycle.date)
+    if (!existing) {
+      byDate.set(cycle.date, { first: cycle.startMinute, last: cycle.endMinute })
+    } else {
+      existing.first = Math.min(existing.first, cycle.startMinute)
+      existing.last = Math.max(existing.last, cycle.endMinute)
+    }
+  })
+  return [...byDate.values()]
 }
 
 type ArrivalRow = { busId: string; routeName: string; stopId: string; arrivedAt: string }
@@ -336,6 +348,32 @@ async function upsertRouteScheduleStat(input: Record<string, unknown> & { id: st
   if (!createResult.ok) throw new Error(`upsert failed for ${input.id}: ${JSON.stringify(createResult.errors)}`)
 }
 
+// Every route's cells (7 weekday + up to 24 hour rows) used to be fired as one single
+// `Promise.allSettled` covering every route at once — with ~25 routes that's several hundred
+// concurrent GraphQL HTTP calls from one 256MB Lambda. That's enough concurrent sockets/TLS
+// handshakes to slow the whole batch down (and, when the invocation got killed by its own
+// timeout mid-flight, left whichever calls simply hadn't been scheduled yet unwritten — this is
+// why some routes ended up with only a single weekday's row ever populated instead of all 7).
+// Running a bounded number at a time finishes close to as fast in practice but can't blow past
+// a connection-handling limit, and leaves a predictable, complete prefix done if it ever does
+// get cut off instead of an arbitrary scatter.
+const WRITE_CONCURRENCY = 16
+
+async function runWritePool(tasks: Array<() => Promise<void>>): Promise<void> {
+  let index = 0
+  async function next(): Promise<void> {
+    while (index < tasks.length) {
+      const task = tasks[index++]
+      try {
+        await task()
+      } catch (error) {
+        console.error(error)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: WRITE_CONCURRENCY }, next))
+}
+
 export const handler: EventBridgeHandler<'Scheduled Event', null, void> = async () => {
   const [stopOrdersByName, rows] = await Promise.all([fetchRouteStopOrders(), fetchRecentArrivals()])
   const nowIso = new Date().toISOString()
@@ -347,7 +385,7 @@ export const handler: EventBridgeHandler<'Scheduled Event', null, void> = async 
     rowsByRoute.set(row.routeName, list)
   })
 
-  const writes: Promise<void>[] = []
+  const writeTasks: Array<() => Promise<void>> = []
 
   rowsByRoute.forEach((routeRows, routeName) => {
     const stopOrder = stopOrdersByName.get(routeName)
@@ -365,16 +403,11 @@ export const handler: EventBridgeHandler<'Scheduled Event', null, void> = async 
 
     for (let weekday = 0; weekday < 7; weekday++) {
       const weekdayCycles = cyclesByWeekday.get(weekday) ?? []
-      const firstDepartureMinute = percentile(
-        weekdayCycles.map((c) => c.startMinute),
-        0.1,
-      )
-      const lastArrivalMinute = percentile(
-        weekdayCycles.map((c) => c.endMinute),
-        0.9,
-      )
+      const dayExtremes = perDayExtremes(weekdayCycles)
+      const firstDepartureMinute = median(dayExtremes.map((d) => d.first))
+      const lastArrivalMinute = median(dayExtremes.map((d) => d.last))
 
-      writes.push(
+      writeTasks.push(() =>
         upsertRouteScheduleStat({
           id: `${routeName}#weekday#${weekday}`,
           routeName,
@@ -382,7 +415,12 @@ export const handler: EventBridgeHandler<'Scheduled Event', null, void> = async 
           weekday,
           firstDepartureMinute,
           lastArrivalMinute,
-          cycleCount: weekdayCycles.length,
+          // Distinct calendar days actually observed for this weekday within the lookback
+          // window, not a raw cycle count (one day with many vehicles looping would otherwise
+          // look just as "confident" as many different days each confirming the same window —
+          // see perDayExtremes above) — this is what firstDepartureMinute/lastArrivalMinute's
+          // own median() sample-size gate and the client's confidence check actually want.
+          cycleCount: dayExtremes.length,
           computedAt: nowIso,
         }),
       )
@@ -393,7 +431,7 @@ export const handler: EventBridgeHandler<'Scheduled Event', null, void> = async 
     const hoursWithData = new Set([...segmentsByHour.keys(), ...headwayByHour.keys()])
 
     hoursWithData.forEach((hour) => {
-      writes.push(
+      writeTasks.push(() =>
         upsertRouteScheduleStat({
           id: `${routeName}#hour#${hour}`,
           routeName,
@@ -407,8 +445,5 @@ export const handler: EventBridgeHandler<'Scheduled Event', null, void> = async 
     })
   })
 
-  const results = await Promise.allSettled(writes)
-  results.forEach((result) => {
-    if (result.status === 'rejected') console.error(result.reason)
-  })
+  await runWritePool(writeTasks)
 }

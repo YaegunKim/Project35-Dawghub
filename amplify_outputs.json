@@ -1061,6 +1061,7 @@
                     "operations": [
                       "create",
                       "update",
+                      "delete",
                       "read"
                     ]
                   },

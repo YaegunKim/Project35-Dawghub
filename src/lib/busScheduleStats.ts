@@ -23,6 +23,10 @@ export type RouteWeekdayWindow = {
   weekday: number
   firstDepartureMinute: number | null
   lastArrivalMinute: number | null
+  // Distinct calendar days this weekday was actually observed on within the lookback window,
+  // not a raw bus-cycle count (see compute-bus-schedule-stats/handler.ts's perDayExtremes) —
+  // the right thing to gate "how confident is this window" on, since one single busy day
+  // shouldn't look as confident as several different days agreeing.
   cycleCount: number
 }
 
@@ -38,11 +42,20 @@ export type RouteScheduleStats = {
   hour: RouteHourStat[] // sparse — only hours compute-bus-schedule-stats actually saw a cycle in
 }
 
-// Mirrors compute-bus-schedule-stats/handler.ts's own MIN_SAMPLES — a weekday window with
-// fewer cycles than this wasn't confident enough for the Lambda to fill in
+// Mirrors compute-bus-schedule-stats/handler.ts's own MIN_SAMPLES — a weekday window observed
+// on fewer distinct days than this wasn't confident enough for the Lambda to fill in
 // firstDepartureMinute/lastArrivalMinute (they come back null), so this is really just the
 // threshold for "do we have *any* signal to act on" below.
 const MIN_CYCLES_FOR_WINDOW = 3
+
+// That same Lambda only ever looks back LOOKBACK_DAYS=45 (~6.4 weeks), so a weekday can never
+// have been observed on more than ~6-7 distinct days no matter how long BusStopArrival has been
+// collecting — a "confident" bar set by doubling MIN_CYCLES_FOR_WINDOW (6) sat right at that
+// ceiling and so stayed permanently unmet (every route showing "limited data" forever, even
+// once real history had fully caught up). 5 of the ~6.4 possible weeks is a more honest "most
+// weeks agree" bar. Exported so the typical-schedule modal (MapPage.tsx) uses the same number
+// instead of its own hardcoded copy.
+export const CONFIDENT_CYCLES_FOR_WINDOW = 5
 
 export async function fetchRouteScheduleStats(routeName: string): Promise<RouteScheduleStats | null> {
   // Explicit apiKey mode — this table is public, non-sensitive aggregate schedule data (see
@@ -115,7 +128,7 @@ export function getServiceState(stats: RouteScheduleStats | null, hasLiveBus: bo
   }
 
   if (minute < today.firstDepartureMinute) {
-    return { kind: 'beforeFirstBus', expectedMinute: today.firstDepartureMinute, confident: today.cycleCount >= MIN_CYCLES_FOR_WINDOW * 2 }
+    return { kind: 'beforeFirstBus', expectedMinute: today.firstDepartureMinute, confident: today.cycleCount >= CONFIDENT_CYCLES_FOR_WINDOW }
   }
 
   if (minute > today.lastArrivalMinute) {
@@ -129,7 +142,7 @@ export function getServiceState(stats: RouteScheduleStats | null, hasLiveBus: bo
           kind: 'afterLastBus',
           expectedMinute: next.firstDepartureMinute,
           expectedWeekday: nextWeekday,
-          confident: next.cycleCount >= MIN_CYCLES_FOR_WINDOW * 2,
+          confident: next.cycleCount >= CONFIDENT_CYCLES_FOR_WINDOW,
         }
       }
     }

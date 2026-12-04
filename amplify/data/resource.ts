@@ -406,8 +406,17 @@ const schema = a.schema({
     // apiKey) without needing a signed-in Cognito session. compute-bus-schedule-stats itself
     // upserts by trying `update` first and falling back to `create` only when that 404s
     // (id doesn't exist yet) — see its handler.ts — rather than reading each row first.
+    // `delete` is granted too even though nothing ever deletes a whole row: AppSync's
+    // field-level auth check treats *nulling out* a previously-non-null field (a route that
+    // used to run on some weekday but currently resolves to no data again) as needing delete
+    // permission on that field, not just update — confirmed directly (an update setting
+    // firstDepartureMinute/lastArrivalMinute back to null 403'd with "Unauthorized on
+    // [firstDepartureMinute, lastArrivalMinute]" until this was added), and without it those
+    // upserts silently fell through to `create`, which then correctly, uselessly
+    // ConditionalCheckFailedException'd against the already-existing row — so the row was
+    // never actually refreshed at all.
     .authorization((allow) => [
-      allow.publicApiKey().to(['create', 'update', 'read']),
+      allow.publicApiKey().to(['create', 'update', 'delete', 'read']),
       allow.authenticated().to(['read']),
     ]),
 })
