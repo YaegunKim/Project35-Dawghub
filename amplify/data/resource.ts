@@ -358,6 +358,15 @@ const schema = a.schema({
       arrivedAt: a.datetime().required(),
       latitude: a.float(),
       longitude: a.float(),
+      // DynamoDB TTL attribute (Unix epoch seconds — see AmplifyDynamoDbTableWrapper usage in
+      // backend.ts), stamped by log-bus-arrivals on every write at arrival time + ~60 days.
+      // Without this, this append-only table grows forever and compute-bus-schedule-stats'
+      // full-table Scan (it only ever needs the last 45 days, see LOOKBACK_DAYS in its
+      // handler.ts) gets slower every single day until it blows through its own Lambda
+      // timeout — confirmed happening in prod already. Rows written before this field existed
+      // have no expiresAt and were cleaned up in a one-time manual pass instead (DynamoDB TTL
+      // only ever acts on rows that actually carry the attribute).
+      expiresAt: a.integer(),
     })
     .authorization((allow) => [allow.publicApiKey().to(['create']), allow.authenticated().to(['read'])]),
 

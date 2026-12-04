@@ -590,6 +590,13 @@
               "isRequired": false,
               "attributes": []
             },
+            "semester": {
+              "name": "semester",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
             "createdAt": {
               "name": "createdAt",
               "isArray": false,
@@ -877,6 +884,13 @@
               "name": "longitude",
               "isArray": false,
               "type": "Float",
+              "isRequired": false,
+              "attributes": []
+            },
+            "expiresAt": {
+              "name": "expiresAt",
+              "isArray": false,
+              "type": "Int",
               "isRequired": false,
               "attributes": []
             },
@@ -1627,6 +1641,13 @@
               "name": "locationLng",
               "isArray": false,
               "type": "Float",
+              "isRequired": false,
+              "attributes": []
+            },
+            "semester": {
+              "name": "semester",
+              "isArray": false,
+              "type": "String",
               "isRequired": false,
               "attributes": []
             }

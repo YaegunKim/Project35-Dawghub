@@ -41,6 +41,20 @@ const busStopArrivalTable = backend.data.resources.tables['BusStopArrival']
 busStopArrivalTable.grantReadData(computeBusScheduleStatsLambda)
 computeBusScheduleStatsLambda.addEnvironment('BUS_STOP_ARRIVAL_TABLE_NAME', busStopArrivalTable.tableName)
 
+// BusStopArrival is an append-only log (one row per (bus, stop) pair every minute, forever)
+// that compute-bus-schedule-stats only ever reads the last 45 days of (LOOKBACK_DAYS in its
+// handler.ts) — without this, its full-table Scan keeps paying for every row ever written,
+// which already made it start timing out in prod. Amplify's `a.model()` schema builder has no
+// native TTL option, so this reaches past the generated `ITable` (backend.data.resources.tables
+// — an imported-table reference with no real construct tree, so `.node.defaultChild` is
+// undefined on it) to the pre-wrapped `AmplifyDynamoDbTableWrapper` Amplify exposes specifically
+// for this under `cfnResources.amplifyDynamoDbTables`. expiresAt is stamped on every write by
+// log-bus-arrivals/handler.ts.
+backend.data.resources.cfnResources.amplifyDynamoDbTables['BusStopArrival'].timeToLiveAttribute = {
+  enabled: true,
+  attributeName: 'expiresAt',
+}
+
 // get-friend-schedule needs to read ClassEntry (a friend's schedule) and Friendship
 // rows for a user other than the caller, which ClassEntry's allow.owner()-only auth
 // deliberately forbids through the normal AppSync path — and allow.resource() can't

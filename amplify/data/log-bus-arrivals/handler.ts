@@ -13,7 +13,13 @@ type CreateBusStopArrivalInput = {
   arrivedAt: string
   latitude: number
   longitude: number
+  expiresAt: number
 }
+
+// Must stay comfortably above compute-bus-schedule-stats/handler.ts's own LOOKBACK_DAYS (45) —
+// that margin is what lets this table serve the full 45-day analysis window right up until a
+// row ages out, rather than rows disappearing mid-window.
+const RETENTION_DAYS = 60
 
 const CREATE_BUS_STOP_ARRIVAL_MUTATION = `
   mutation CreateBusStopArrival($input: CreateBusStopArrivalInput!) {
@@ -237,6 +243,10 @@ async function pollOnce(routes: Map<string, Route>, previousBuses: Map<string, B
 
   const nowMs = Date.now()
   const arrivedAt = new Date(nowMs).toISOString()
+  // Based on nowMs rather than each row's own (possibly slightly-past, for interpolated rows
+  // below) arrivedAt — the gap is at most one poll interval, nowhere near enough to matter
+  // against a 60-day retention window.
+  const expiresAt = Math.floor(nowMs / 1000) + RETENTION_DAYS * 24 * 60 * 60
   const writes: Promise<void>[] = []
 
   buses.forEach((bus) => {
@@ -258,6 +268,7 @@ async function pollOnce(routes: Map<string, Route>, previousBuses: Map<string, B
             arrivedAt,
             latitude: bus.latitude,
             longitude: bus.longitude,
+            expiresAt,
           }),
         )
       })
@@ -292,6 +303,7 @@ async function pollOnce(routes: Map<string, Route>, previousBuses: Map<string, B
               arrivedAt: interpolatedAt,
               latitude: stop.latitude,
               longitude: stop.longitude,
+              expiresAt,
             }),
           )
         })
