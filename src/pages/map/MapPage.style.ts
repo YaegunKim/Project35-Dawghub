@@ -213,6 +213,52 @@ export const S = {
     font-size: 13px;
     color: var(--text-muted);
   `,
+  BusScheduleLink: styled.button`
+    display: inline-flex;
+    align-items: center;
+    gap: ${spacing.xs};
+    align-self: flex-start;
+    padding: ${spacing.xs} 2px;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+
+    svg {
+      width: 13px;
+      height: 13px;
+    }
+  `,
+  ScheduleRow: styled.div`
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: ${spacing.sm};
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+
+    &:last-child {
+      border-bottom: none;
+    }
+  `,
+  ScheduleRowLabel: styled.div`
+    flex-shrink: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+  `,
+  ScheduleRowValue: styled.div`
+    text-align: right;
+    font-size: 13px;
+    color: var(--text);
+  `,
+  ScheduleLowConfidence: styled.span`
+    color: var(--text-muted);
+    font-size: 12px;
+  `,
   DrawerBackdrop: styled.div`
     position: fixed;
     inset: 0;

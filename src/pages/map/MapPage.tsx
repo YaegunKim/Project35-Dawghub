@@ -21,6 +21,7 @@ import {
   faBus,
   faChevronLeft,
   faChevronRight,
+  faClockRotateLeft,
   faDumbbell,
   faEye,
   faEyeSlash,
@@ -52,7 +53,9 @@ import {
   useBusLayerPrefs,
 } from '../../lib/mapLayerPrefs'
 import { computeStopArrivals, fetchUgaBuses, fetchUgaRoutesAndStops, type PassioBus, type PassioRoute } from '../../lib/passio'
-import { formatClockTime } from '../../lib/busStats'
+import { formatClockTime, formatMinuteOfDay } from '../../lib/busStats'
+import { fetchRouteScheduleStats } from '../../lib/busScheduleStats'
+import { DAYS } from '../../lib/scheduleGrid'
 import {
   campusRelevantAthensRouteIds as computeCampusRelevantAthensRouteIds,
   fetchAthensBuses,
@@ -513,6 +516,7 @@ export function MapPage() {
   const [busRoutes, setBusRoutes] = useState<{ name: string; code: string; color: string }[]>([])
   const [runningRoutes, setRunningRoutes] = useState<Set<string>>(new Set())
   const [busSettingsOpen, setBusSettingsOpen] = useState(false)
+  const [showBusScheduleModal, setShowBusScheduleModal] = useState(false)
   const [routes, setRoutes] = useState<PassioRoute[]>([])
   const [liveBuses, setLiveBuses] = useState<PassioBus[]>([])
   const [athensLiveBuses, setAthensLiveBuses] = useState<AthensBus[]>([])
@@ -592,6 +596,16 @@ export function MapPage() {
   })
   const athensRoutes = athensRoutesQuery.data?.routes ?? EMPTY_ATHENS_ROUTES
   const athensStops = athensRoutesQuery.data?.stops ?? EMPTY_ATHENS_STOPS
+
+  // RouteScheduleStat only exists for UGA's Passio-logged routes (log-bus-arrivals never
+  // touches Athens Transit) — only fetched once a UGA route's detail view is actually open
+  // (the "typical schedule" modal below), not for every route up front.
+  const busScheduleStatsQuery = useQuery({
+    queryKey: ['routeScheduleStats', selectedBusRoute],
+    queryFn: () => fetchRouteScheduleStats(selectedBusRoute as string),
+    enabled: selectedBusRoute != null && showBusScheduleModal,
+    staleTime: 30 * 60_000,
+  })
 
   // Which Athens Transit routes actually reach campus — real point-in-polygon membership against
   // the surveyed OpenStreetMap campus boundary, not an approximated radius (see
@@ -2335,6 +2349,7 @@ export function MapPage() {
     setSelectedBusRoute(null)
     setSelectedAthensRoute(null)
     setFocusedStopId(null)
+    setShowBusScheduleModal(false)
   }
 
   function closeDirectionsPanel() {
@@ -2794,6 +2809,11 @@ export function MapPage() {
               {selectedRouteBuses.length > 0 && (
                 <S.TripOptionApproxNote>{t('map.directions.busEtaApprox')}</S.TripOptionApproxNote>
               )}
+
+              <S.BusScheduleLink type="button" onClick={() => setShowBusScheduleModal(true)}>
+                <FontAwesomeIcon icon={faClockRotateLeft} />
+                {t('map.bus.viewSchedule')}
+              </S.BusScheduleLink>
             </>
           ) : selectedAthensRouteData ? (
             <>
@@ -2862,6 +2882,67 @@ export function MapPage() {
             </S.BusChipRow>
           )}
         </S.BusDock>
+      )}
+
+      {showBusScheduleModal && selectedRouteData && (
+        <Modal onClose={() => setShowBusScheduleModal(false)}>
+          <S.ModalHeader>
+            <S.ModalTitle>{selectedRouteData.name}</S.ModalTitle>
+            <IconButton aria-label={t('schedule.close')} onClick={() => setShowBusScheduleModal(false)}>
+              <FontAwesomeIcon icon={faXmark} />
+            </IconButton>
+          </S.ModalHeader>
+          <S.ModalBody>
+            {busScheduleStatsQuery.isLoading ? (
+              <S.ChecklistEmpty>{t('map.bus.scheduleLoading')}</S.ChecklistEmpty>
+            ) : !busScheduleStatsQuery.data ? (
+              <S.ChecklistEmpty>{t('map.bus.scheduleEmpty')}</S.ChecklistEmpty>
+            ) : (
+              <>
+                <S.ModalSection>
+                  <S.ModalSectionTitle>{t('map.bus.scheduleByDay')}</S.ModalSectionTitle>
+                  {busScheduleStatsQuery.data.weekday.map((dayWindow) => (
+                    <S.ScheduleRow key={dayWindow.weekday}>
+                      <S.ScheduleRowLabel>{t(`schedule.daysShort.${DAYS[dayWindow.weekday]}`)}</S.ScheduleRowLabel>
+                      <S.ScheduleRowValue>
+                        {dayWindow.firstDepartureMinute != null && dayWindow.lastArrivalMinute != null
+                          ? t('map.bus.scheduleWindow', {
+                              first: formatMinuteOfDay(dayWindow.firstDepartureMinute),
+                              last: formatMinuteOfDay(dayWindow.lastArrivalMinute),
+                            })
+                          : dayWindow.cycleCount > 0
+                            ? t('map.bus.scheduleNotEnoughData')
+                            : t('map.bus.scheduleNoService')}
+                        {/* Mirrors busScheduleStats.ts's own getServiceState "confident" check
+                            (cycleCount >= MIN_CYCLES_FOR_WINDOW * 2) — a window built from just
+                            barely enough cycles to compute at all is still shown, just flagged. */}
+                        {dayWindow.firstDepartureMinute != null && dayWindow.cycleCount < 6 && (
+                          <S.ScheduleLowConfidence> · {t('map.bus.scheduleLowConfidence')}</S.ScheduleLowConfidence>
+                        )}
+                      </S.ScheduleRowValue>
+                    </S.ScheduleRow>
+                  ))}
+                </S.ModalSection>
+
+                {busScheduleStatsQuery.data.hour.length > 0 && (
+                  <S.ModalSection>
+                    <S.ModalSectionTitle>{t('map.bus.scheduleByHour')}</S.ModalSectionTitle>
+                    {busScheduleStatsQuery.data.hour.map((hourStat) => (
+                      <S.ScheduleRow key={hourStat.hour}>
+                        <S.ScheduleRowLabel>{formatMinuteOfDay(hourStat.hour * 60)}</S.ScheduleRowLabel>
+                        <S.ScheduleRowValue>
+                          {hourStat.medianHeadwayMinutes != null
+                            ? t('map.bus.scheduleHeadway', { minutes: Math.round(hourStat.medianHeadwayMinutes) })
+                            : '—'}
+                        </S.ScheduleRowValue>
+                      </S.ScheduleRow>
+                    ))}
+                  </S.ModalSection>
+                )}
+              </>
+            )}
+          </S.ModalBody>
+        </Modal>
       )}
 
       {busSettingsOpen && (

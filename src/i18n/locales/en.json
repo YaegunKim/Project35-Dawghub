@@ -302,7 +302,18 @@
       "beforeFirstBus": "First bus ~{{time}}",
       "afterLastBusKnown": "Ended today · next {{weekday}} ~{{time}}",
       "afterLastBusUnknown": "Service ended for today",
-      "headwayEstimate": "No live signal · usually every ~{{minutes}} min"
+      "headwayEstimate": "No live signal · usually every ~{{minutes}} min",
+      "viewSchedule": "Typical schedule",
+      "scheduleModalSubtitle": "Typical schedule",
+      "scheduleByDay": "By day of week",
+      "scheduleByHour": "By time of day",
+      "scheduleWindow": "{{first}} – {{last}}",
+      "scheduleNoService": "No service",
+      "scheduleNotEnoughData": "Not enough data yet",
+      "scheduleLowConfidence": "Limited data — approximate",
+      "scheduleHeadway": "~{{minutes}} min apart",
+      "scheduleLoading": "Loading schedule history...",
+      "scheduleEmpty": "Not enough history for this route yet."
     },
     "directions": {
       "button": "Directions",

@@ -302,7 +302,18 @@
       "beforeFirstBus": "첫차 약 {{time}}",
       "afterLastBusKnown": "오늘 운행 종료 · 다음 {{weekday}} 약 {{time}}",
       "afterLastBusUnknown": "오늘 운행 종료",
-      "headwayEstimate": "실시간 위치 확인 안 됨 · 보통 약 {{minutes}}분 간격"
+      "headwayEstimate": "실시간 위치 확인 안 됨 · 보통 약 {{minutes}}분 간격",
+      "viewSchedule": "평소 운행 시간",
+      "scheduleModalSubtitle": "평소 운행 시간",
+      "scheduleByDay": "요일별",
+      "scheduleByHour": "시간대별",
+      "scheduleWindow": "{{first}} ~ {{last}}",
+      "scheduleNoService": "운행 안 함",
+      "scheduleNotEnoughData": "데이터가 아직 부족해요",
+      "scheduleLowConfidence": "데이터가 적어 참고용이에요",
+      "scheduleHeadway": "약 {{minutes}}분 간격",
+      "scheduleLoading": "운행 기록 불러오는 중...",
+      "scheduleEmpty": "이 노선은 아직 데이터가 충분하지 않아요."
     },
     "directions": {
       "button": "경로찾기",
