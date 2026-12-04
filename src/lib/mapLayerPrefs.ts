@@ -11,7 +11,6 @@ export const MAP_ATHENS_TRANSIT_FAVORITES_KEY = 'dawghub:map:athensTransit'
 type BusLayerPrefs = {
   disabledRoutes: string[]
   favoriteRoutes: string[]
-  panelOpen: boolean
   hideAll: boolean
   operatingOnly: boolean
 }
@@ -20,7 +19,6 @@ const BUS_PREFS_KEY = 'dawghub:map:bus'
 const DEFAULT_BUS_PREFS: BusLayerPrefs = {
   disabledRoutes: [],
   favoriteRoutes: [],
-  panelOpen: false,
   hideAll: false,
   operatingOnly: false,
 }
@@ -33,7 +31,6 @@ function readBusPrefs(): BusLayerPrefs {
     return {
       disabledRoutes: Array.isArray(parsed.disabledRoutes) ? parsed.disabledRoutes : [],
       favoriteRoutes: Array.isArray(parsed.favoriteRoutes) ? parsed.favoriteRoutes : [],
-      panelOpen: typeof parsed.panelOpen === 'boolean' ? parsed.panelOpen : false,
       hideAll: typeof parsed.hideAll === 'boolean' ? parsed.hideAll : false,
       operatingOnly: typeof parsed.operatingOnly === 'boolean' ? parsed.operatingOnly : false,
     }
@@ -56,10 +53,6 @@ export function useBusLayerPrefs() {
         ? prev.disabledRoutes.filter((route) => route !== routeName)
         : [...prev.disabledRoutes, routeName],
     }))
-  }, [])
-
-  const setPanelOpen = useCallback((panelOpen: boolean) => {
-    setPrefs((prev) => ({ ...prev, panelOpen }))
   }, [])
 
   const setHideAll = useCallback((hideAll: boolean) => {
@@ -86,12 +79,10 @@ export function useBusLayerPrefs() {
   return {
     disabledRoutes: prefs.disabledRoutes,
     favoriteRoutes: prefs.favoriteRoutes,
-    panelOpen: prefs.panelOpen,
     hideAll: prefs.hideAll,
     operatingOnly: prefs.operatingOnly,
     toggleRoute,
     toggleFavorite,
-    setPanelOpen,
     setHideAll,
     setOperatingOnly,
     setDisabledRoutes,

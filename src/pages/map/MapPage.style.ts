@@ -80,88 +80,102 @@ export const S = {
     cursor: pointer;
     flex-shrink: 0;
   `,
-  BusButtonRow: styled.div`
-    position: absolute;
-    top: ${spacing.base};
-    left: ${spacing.base};
-    z-index: ${zIndex.overlay};
-    display: flex;
-    align-items: center;
-    gap: ${spacing.sm};
-  `,
-  // Always-on per-route quick toggle, independent of the BusButtonRow/BusSheet open state —
-  // kept alongside the sheet below rather than replaced by it, so a route can be flipped
-  // on/off on the map without opening the fuller sheet first.
-  BusPanel: styled.div`
-    position: absolute;
-    top: calc(${spacing.base} + 44px + ${spacing.sm});
-    left: ${spacing.base};
-    z-index: ${zIndex.overlay};
-    width: 44px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: ${spacing.sm};
-    animation: ${dropIn} ${motion.duration.base} ${motion.easing.standard};
-  `,
-  BusRouteGrid: styled.div`
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: ${spacing.xs};
-  `,
-  BusRouteBadge: styled.button<{ $background: string; $enabled: boolean; $operating: boolean }>`
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 26px;
-    flex-shrink: 0;
-    border: none;
-    border-radius: 50%;
-    font-size: 10px;
-    font-weight: 700;
-    color: ${brand.white};
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-    background-color: ${({ $background }) => $background};
-    background-image: ${({ $operating }) =>
-      $operating
-        ? 'none'
-        : 'repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.65) 0, rgba(255, 255, 255, 0.65) 1px, transparent 1px, transparent 5px)'};
-    opacity: ${({ $enabled }) => ($enabled ? 1 : 0.35)};
-    cursor: pointer;
-    transition:
-      opacity ${motion.duration.fast} ${motion.easing.standard},
-      transform ${motion.duration.fast} ${motion.easing.standard};
-
-    &:active {
-      transform: scale(0.92);
-    }
-  `,
-  // Docked to the bottom edge — same shape as DirectionsBottomSheet. Complements BusPanel
-  // above: BusPanel is the always-on per-route on/off toggle, this sheet is the richer
-  // "browse a route's stops/timeline, favorite it, see Athens Transit routes too" view opened
-  // from the BusButtonRow bus icon. Pulled up from a closed default (no sheet content drawn
-  // until opened — see mapLayerPrefs.ts).
-  BusSheet: styled.div`
+  // One dock replaces the old separate top-left button + always-on badge strip + sheet —
+  // docked to the bottom edge like DirectionsBottomSheet, but with no closed state: it's always
+  // showing the chip row (BusChipRow below) once there's route data, and swaps to a taller
+  // scrollable detail view in place when a route is selected (see the $detail prop).
+  BusDock: styled.div<{ $detail: boolean }>`
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: ${zIndex.overlay + 50};
-    max-height: 42vh;
+    max-height: ${({ $detail }) => ($detail ? '42vh' : 'none')};
     display: flex;
     flex-direction: column;
     gap: ${spacing.sm};
-    padding: ${spacing.base};
-    padding-bottom: max(${spacing.base}, env(safe-area-inset-bottom));
+    padding: ${spacing.sm} ${spacing.base};
+    padding-bottom: max(${spacing.sm}, env(safe-area-inset-bottom));
     border-top-left-radius: ${radius.lg};
     border-top-right-radius: ${radius.lg};
     background: var(--bg);
     box-shadow: ${shadow.sheetUp};
     animation: ${slideUp} ${motion.duration.base} ${motion.easing.standard};
-    overflow-y: auto;
+    overflow-y: ${({ $detail }) => ($detail ? 'auto' : 'visible')};
+  `,
+  BusDockHandleRow: styled.div`
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  `,
+  BusDockSettingsButton: styled.button`
+    position: absolute;
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 15px;
+    cursor: pointer;
+    transition: color ${motion.duration.fast} ${motion.easing.standard};
+
+    &:hover {
+      color: var(--text);
+    }
+  `,
+  BusChipRow: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${spacing.sm};
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  `,
+  BusChip: styled.button<{ $operating: boolean }>`
+    display: inline-flex;
+    align-items: center;
+    gap: ${spacing.xs};
+    flex-shrink: 0;
+    padding: 6px ${spacing.sm} 6px 6px;
+    border-radius: ${radius.pill};
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: ${({ $operating }) => ($operating ? 1 : 0.55)};
+    cursor: pointer;
+    transition: transform ${motion.duration.fast} ${motion.easing.standard};
+
+    &:active {
+      transform: scale(0.96);
+    }
+  `,
+  BusChipFavoriteMark: styled.span`
+    display: inline-flex;
+    color: var(--accent);
+    font-size: 10px;
+  `,
+  BusQuickActionsRow: styled.div`
+    display: flex;
+    gap: ${spacing.sm};
+    margin-bottom: ${spacing.sm};
+
+    > button {
+      flex: 1;
+    }
   `,
   BusSheetDetailHeader: styled.div`
     display: flex;
@@ -179,9 +193,8 @@ export const S = {
     text-overflow: ellipsis;
     white-space: nowrap;
   `,
-  // Reused for both the list view's per-row star and the detail view's header star — filled
-  // accent color once favorited, muted otherwise (same on/off opacity language the old
-  // BusRouteBadge used for enabled/disabled routes).
+  // Reused for both the chip row's favorited-indicator and the detail view's header star —
+  // filled accent color once favorited, muted otherwise.
   BusFavoriteButton: styled.button<{ $active: boolean }>`
     display: inline-flex;
     align-items: center;
@@ -196,51 +209,9 @@ export const S = {
     cursor: pointer;
     transition: color ${motion.duration.fast} ${motion.easing.standard};
   `,
-  // A plain div, not DrawerRow — DrawerRow is itself a <button>, and this row needs a
-  // separately-clickable favorite star next to the "open this route" button, which HTML
-  // doesn't allow nesting inside another button.
-  BusSheetRouteRow: styled.div`
-    display: flex;
-    align-items: center;
-    gap: ${spacing.sm};
-  `,
-  BusSheetRouteRowButton: styled.button`
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: ${spacing.md};
-    padding: ${spacing.md} 0;
-    border: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  `,
   BusSheetStatusLine: styled.div`
     font-size: 13px;
     color: var(--text-muted);
-  `,
-  BusSheetSettingsRow: styled.button`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: ${spacing.sm};
-    margin-top: ${spacing.xs};
-    padding-top: ${spacing.md};
-    border: none;
-    border-top: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: color ${motion.duration.fast} ${motion.easing.standard};
-
-    &:hover {
-      color: var(--text);
-    }
   `,
   DrawerBackdrop: styled.div`
     position: fixed;

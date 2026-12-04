@@ -276,7 +276,7 @@ function stopMarkerIcon(color: string, scale: number) {
 // A plain colored circle with the route's own letter/code, dropped at the midpoint of a
 // trip's bus leg — the leg's polyline color alone doesn't tell riders which route it is
 // (they'd have to already know every route's color by heart), so this reuses the same
-// code badge language as the bus layer's own S.BusRouteBadge.
+// code badge language as the bus dock's own S.LayerChipIcon.
 function routeCodeMarkerIcon(color: string, code: string) {
   return L.divIcon({
     html: `<div style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:${color};box-shadow:0 0 0 2px ${brand.white},0 1px 3px rgba(0,0,0,0.4);">
@@ -585,7 +585,10 @@ export function MapPage() {
     queryKey: ['athensRoutesAndStops'],
     queryFn: fetchAthensRoutesAndStops,
     staleTime: 30 * 60_000,
-    enabled: busPrefs.panelOpen,
+    // The bus dock's route chip row is always visible once there's any UGA route data at all
+    // (see busSheetRows below) — no separate "panel opened" gate anymore, so this just tracks
+    // that same readiness signal.
+    enabled: busRoutes.length > 0,
   })
   const athensRoutes = athensRoutesQuery.data?.routes ?? EMPTY_ATHENS_ROUTES
   const athensStops = athensRoutesQuery.data?.stops ?? EMPTY_ATHENS_STOPS
@@ -669,23 +672,35 @@ export function MapPage() {
     mapActionsRef.current?.setAthensTransitActive(visible.athensTransit)
   }, [visible.athensTransit])
 
-  // Tapping a route in the bus sheet always previews it (favorited or not, running or not),
+  // Tapping a route in the bus dock always previews it (favorited or not, running or not),
   // overriding the normal favorites-based visibility — mirrors how directionsBusFocus already
-  // overrides it for a shown trip. Clears once the sheet closes or the user backs out to the
-  // route list. Entering a route's detail view also fits the map to its full loop.
+  // overrides it for a shown trip. Clears once the user backs out to the chip row. Entering a
+  // route's detail view also fits the map to its full loop.
   useEffect(() => {
-    const focusedRoute = busPrefs.panelOpen ? selectedBusRoute : null
-    mapActionsRef.current?.setBusSheetFocus(focusedRoute)
-    if (focusedRoute) mapActionsRef.current?.focusRouteBounds(focusedRoute)
-  }, [selectedBusRoute, busPrefs.panelOpen])
+    mapActionsRef.current?.setBusSheetFocus(selectedBusRoute)
+    if (selectedBusRoute) mapActionsRef.current?.focusRouteBounds(selectedBusRoute)
+  }, [selectedBusRoute])
 
   // Same idea for Athens Transit, on its own separate layer/visibility system — re-runs once
   // athensRoutes finishes loading too, since the very first selection can fire before that
   // lazy fetch resolves (focusAthensRoute itself no-ops the bounds-fit until then).
   useEffect(() => {
-    const focusedRoute = busPrefs.panelOpen ? selectedAthensRoute : null
-    mapActionsRef.current?.focusAthensRoute(focusedRoute)
-  }, [selectedAthensRoute, busPrefs.panelOpen, athensRoutes])
+    mapActionsRef.current?.focusAthensRoute(selectedAthensRoute)
+  }, [selectedAthensRoute, athensRoutes])
+
+  // Entering Directions always clears any bus-route selection, regardless of which of the
+  // several places that can open Directions triggered it (the top-right button, a popup's
+  // "Directions" button, a Dining-tab deep link, etc.) — a single structural reset here instead
+  // of a closeBusSheet()-style call needing to be remembered at every current and future entry
+  // point. (A prior version of this page only had that call at some entry points and not
+  // others, which let the bus dock silently reopen itself once Directions closed.)
+  useEffect(() => {
+    if (directionsPanelOpen) {
+      setSelectedBusRoute(null)
+      setSelectedAthensRoute(null)
+      setFocusedStopId(null)
+    }
+  }, [directionsPanelOpen])
 
   useEffect(() => {
     if (focusedStopId) {
@@ -1878,13 +1893,6 @@ export function MapPage() {
     // in mapActionsRef) — matches the Google Maps flow of tapping a place then Directions:
     // destination is that place, origin defaults to wherever the GPS dot currently is.
     function startDirectionsTo(point: { lat: number; lng: number; label: string }) {
-      // Without this, busPrefs.panelOpen can stay stuck `true` in the background (it's also
-      // persisted to localStorage) while this panel is open on top of it — closeDirectionsPanel
-      // never resets it, so the bus sheet pops back open on its own the moment Directions
-      // closes, and the bus button's next tap just closes a sheet the user never asked to
-      // reopen instead of opening one. Mirrors the top-right Directions button's own
-      // closeBusSheet() call, keeping "only one sheet open at once" true from every entry point.
-      closeBusSheet()
       setDestinationPoint({ lat: point.lat, lng: point.lng, label: point.label, source: 'building' })
       setDestinationInputValue(point.label)
       if (latestUserLocation) {
@@ -2321,8 +2329,9 @@ export function MapPage() {
     setDestinationInputValue(label)
   }
 
-  function closeBusSheet() {
-    busPrefs.setPanelOpen(false)
+  // Backs out of a route's detail view to the always-visible chip row — there's no "closed"
+  // state for the dock itself anymore, only "nothing selected" vs. "a route selected".
+  function clearBusSelection() {
     setSelectedBusRoute(null)
     setSelectedAthensRoute(null)
     setFocusedStopId(null)
@@ -2505,10 +2514,7 @@ export function MapPage() {
               size="lg"
               aria-pressed={directionsPanelOpen}
               aria-label={t('map.directions.button')}
-              onClick={() => {
-                closeBusSheet()
-                setDirectionsPanelOpen(true)
-              }}
+              onClick={() => setDirectionsPanelOpen(true)}
             >
               <FontAwesomeIcon icon={faRoute} />
             </IconButton>
@@ -2740,91 +2746,28 @@ export function MapPage() {
         </S.DirectionsBottomSheet>
       )}
 
-      {!directionsPanelOpen && <S.BusButtonRow>
-        <IconButton
-          size="lg"
-          aria-pressed={busPrefs.panelOpen}
-          aria-label={t('map.legend.bus')}
-          onClick={() => {
-            if (busPrefs.panelOpen) {
-              closeBusSheet()
-            } else {
-              setDirectionsPanelOpen(false)
-              busPrefs.setPanelOpen(true)
-            }
-          }}
-        >
-          <FontAwesomeIcon icon={faBus} />
-        </IconButton>
-        {busPrefs.panelOpen && (
-          <>
-            <IconButton
-              size="lg"
-              aria-label={t('map.bus.allOn')}
-              title={t('map.bus.allOn')}
-              onClick={() => busPrefs.setDisabledRoutes([])}
+      {/* A single dock replaces the old separate bus button + always-on badge strip + sheet: the
+          chip row below IS the "button" (every route is one tap away, all the time) and tapping
+          a chip opens that same route's detail in place, instead of needing a dedicated open
+          button before you can reach the thing it opens. There's no closed state to get stuck
+          in anymore — only "nothing selected" (chip row) vs. "a route selected" (detail). */}
+      {!directionsPanelOpen && busSheetRows.length > 0 && (
+        <S.BusDock ref={busSheetRef} $detail={selectedBusRoute != null || selectedAthensRoute != null}>
+          <S.BusDockHandleRow>
+            <S.BottomSheetHandle />
+            <S.BusDockSettingsButton
+              aria-label={t('map.bus.settings')}
+              title={t('map.bus.settings')}
+              onClick={() => setBusSettingsOpen(true)}
             >
-              <FontAwesomeIcon icon={faEye} />
-            </IconButton>
-            <IconButton
-              size="lg"
-              aria-label={t('map.bus.allOff')}
-              title={t('map.bus.allOff')}
-              onClick={() => busPrefs.setDisabledRoutes(busRoutes.map((route) => route.name))}
-            >
-              <FontAwesomeIcon icon={faEyeSlash} />
-            </IconButton>
-          </>
-        )}
-      </S.BusButtonRow>}
+              <FontAwesomeIcon icon={faGear} />
+            </S.BusDockSettingsButton>
+          </S.BusDockHandleRow>
 
-      {!directionsPanelOpen && busRoutes.length > 0 && (
-        <S.BusPanel>
-          <S.BusRouteGrid>
-            {[...busRoutes]
-              .sort((a, b) => {
-                const aOperating = runningRoutes.has(a.name)
-                const bOperating = runningRoutes.has(b.name)
-                if (aOperating !== bOperating) return aOperating ? -1 : 1
-                return a.name.localeCompare(b.name)
-              })
-              .map((route) => {
-                const operating = runningRoutes.has(route.name)
-                const enabled = !busPrefs.disabledRoutes.includes(route.name)
-                const label = operating ? route.name : `${route.name} (${t('map.bus.notOperating')})`
-                return (
-                  <S.BusRouteBadge
-                    key={route.name}
-                    type="button"
-                    $background={route.color}
-                    $enabled={enabled}
-                    $operating={operating}
-                    aria-label={label}
-                    aria-pressed={enabled}
-                    title={label}
-                    onClick={() => busPrefs.toggleRoute(route.name)}
-                  >
-                    {route.code}
-                  </S.BusRouteBadge>
-                )
-              })}
-          </S.BusRouteGrid>
-        </S.BusPanel>
-      )}
-
-      {!directionsPanelOpen && busPrefs.panelOpen && (
-        <S.BusSheet ref={busSheetRef}>
-          <S.BottomSheetHandle />
           {selectedRouteData ? (
             <>
               <S.BusSheetDetailHeader>
-                <IconButton
-                  aria-label={t('map.bus.back')}
-                  onClick={() => {
-                    setSelectedBusRoute(null)
-                    setFocusedStopId(null)
-                  }}
-                >
+                <IconButton aria-label={t('map.bus.back')} onClick={clearBusSelection}>
                   <FontAwesomeIcon icon={faChevronLeft} />
                 </IconButton>
                 <S.LayerChipIcon $background={selectedRouteData.color}>{selectedRouteData.code}</S.LayerChipIcon>
@@ -2838,9 +2781,6 @@ export function MapPage() {
                 >
                   <FontAwesomeIcon icon={faStar} />
                 </S.BusFavoriteButton>
-                <IconButton aria-label={t('map.legend.bus')} onClick={closeBusSheet}>
-                  <FontAwesomeIcon icon={faXmark} />
-                </IconButton>
               </S.BusSheetDetailHeader>
 
               <S.BusSheetStatusLine>
@@ -2858,7 +2798,7 @@ export function MapPage() {
           ) : selectedAthensRouteData ? (
             <>
               <S.BusSheetDetailHeader>
-                <IconButton aria-label={t('map.bus.back')} onClick={() => setSelectedAthensRoute(null)}>
+                <IconButton aria-label={t('map.bus.back')} onClick={clearBusSelection}>
                   <FontAwesomeIcon icon={faChevronLeft} />
                 </IconButton>
                 <S.LayerChipIcon $background={selectedAthensRouteData.color}>{selectedAthensRouteData.shortName}</S.LayerChipIcon>
@@ -2872,9 +2812,6 @@ export function MapPage() {
                 >
                   <FontAwesomeIcon icon={faStar} />
                 </S.BusFavoriteButton>
-                <IconButton aria-label={t('map.legend.bus')} onClick={closeBusSheet}>
-                  <FontAwesomeIcon icon={faXmark} />
-                </IconButton>
               </S.BusSheetDetailHeader>
 
               <S.BusSheetStatusLine>
@@ -2884,77 +2821,47 @@ export function MapPage() {
               </S.BusSheetStatusLine>
             </>
           ) : (
-            <>
-              <S.DrawerHeader>
-                <S.DrawerTitle>{t('map.legend.bus')}</S.DrawerTitle>
-                <IconButton aria-label={t('map.legend.bus')} onClick={closeBusSheet}>
-                  <FontAwesomeIcon icon={faXmark} />
-                </IconButton>
-              </S.DrawerHeader>
-              {busSheetRows.length === 0 ? (
-                <S.ChecklistEmpty>{t('map.noRoutesYet')}</S.ChecklistEmpty>
-              ) : (
-                <S.DrawerList>
-                  {busSheetRows.map((row) => {
-                    const favorited =
-                      row.system === 'uga' ? busPrefs.favoriteRoutes.includes(row.routeId) : athensTransitPrefs.isFavorite(row.routeId)
-                    const systemLabel = row.system === 'uga' ? t('map.legend.bus') : t('map.legend.athensTransit')
-                    const label = row.operating ? `${systemLabel} · ${row.label}` : `${systemLabel} · ${row.label} (${t('map.bus.notOperating')})`
-                    return (
-                      <S.BusSheetRouteRow key={row.key}>
-                        <S.BusSheetRouteRowButton
-                          type="button"
-                          aria-label={label}
-                          onClick={() => {
-                            if (row.system === 'uga') {
-                              setSelectedBusRoute(row.routeId)
-                              setSelectedAthensRoute(null)
-                            } else {
-                              setSelectedAthensRoute(row.routeId)
-                              setSelectedBusRoute(null)
-                              // Reuses the drawer's own activation path (not a direct setVisible)
-                              // so the Athens layer group actually gets attached to the map, not
-                              // just flagged "on" in state — toggleLayer does both.
-                              if (!visible.athensTransit) toggleLayer('athensTransit')
-                            }
-                            setFocusedStopId(null)
-                          }}
-                        >
-                          <S.LayerChipIcon $background={row.color}>{row.code}</S.LayerChipIcon>
-                          <S.DrawerRowText>
-                            <S.DrawerRowLabel $active={row.operating}>{row.label}</S.DrawerRowLabel>
-                            <S.DrawerRowSubtitle>
-                              {row.operating ? systemLabel : `${systemLabel} · ${t('map.bus.notOperating')}`}
-                            </S.DrawerRowSubtitle>
-                          </S.DrawerRowText>
-                          <S.DrawerRowChevron>
-                            <FontAwesomeIcon icon={faChevronRight} />
-                          </S.DrawerRowChevron>
-                        </S.BusSheetRouteRowButton>
-                        <S.BusFavoriteButton
-                          type="button"
-                          $active={favorited}
-                          aria-pressed={favorited}
-                          aria-label={t('map.bus.favorite')}
-                          onClick={() => {
-                            if (row.system === 'uga') busPrefs.toggleFavorite(row.routeId)
-                            else athensTransitPrefs.toggleFavorite(row.routeId)
-                          }}
-                        >
-                          <FontAwesomeIcon icon={faStar} />
-                        </S.BusFavoriteButton>
-                      </S.BusSheetRouteRow>
-                    )
-                  })}
-                </S.DrawerList>
-              )}
-              <S.BusSheetSettingsRow type="button" aria-label={t('map.bus.settings')} onClick={() => setBusSettingsOpen(true)}>
-                <FontAwesomeIcon icon={faGear} />
-                {t('map.bus.settings')}
-              </S.BusSheetSettingsRow>
-            </>
+            <S.BusChipRow>
+              {busSheetRows.map((row) => {
+                const favorited =
+                  row.system === 'uga' ? busPrefs.favoriteRoutes.includes(row.routeId) : athensTransitPrefs.isFavorite(row.routeId)
+                const systemLabel = row.system === 'uga' ? t('map.legend.bus') : t('map.legend.athensTransit')
+                const label = row.operating ? `${systemLabel} · ${row.label}` : `${systemLabel} · ${row.label} (${t('map.bus.notOperating')})`
+                return (
+                  <S.BusChip
+                    key={row.key}
+                    type="button"
+                    $operating={row.operating}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => {
+                      if (row.system === 'uga') {
+                        setSelectedBusRoute(row.routeId)
+                        setSelectedAthensRoute(null)
+                      } else {
+                        setSelectedAthensRoute(row.routeId)
+                        setSelectedBusRoute(null)
+                        // Reuses the drawer's own activation path (not a direct setVisible) so
+                        // the Athens layer group actually gets attached to the map, not just
+                        // flagged "on" in state — toggleLayer does both.
+                        if (!visible.athensTransit) toggleLayer('athensTransit')
+                      }
+                      setFocusedStopId(null)
+                    }}
+                  >
+                    <S.LayerChipIcon $background={row.color}>{row.code}</S.LayerChipIcon>
+                    <span>{row.label}</span>
+                    {favorited && (
+                      <S.BusChipFavoriteMark>
+                        <FontAwesomeIcon icon={faStar} />
+                      </S.BusChipFavoriteMark>
+                    )}
+                  </S.BusChip>
+                )
+              })}
+            </S.BusChipRow>
           )}
-        </S.BusSheet>
+        </S.BusDock>
       )}
 
       {busSettingsOpen && (
@@ -2986,6 +2893,20 @@ export function MapPage() {
             </S.MasterToggleRow>
             <S.ModalSection>
               <S.ModalSectionTitle>{t('map.bus.perRoute')}</S.ModalSectionTitle>
+              {busRoutes.length > 0 && (
+                <S.BusQuickActionsRow>
+                  <Button type="button" variant="secondary" onClick={() => busPrefs.setDisabledRoutes([])}>
+                    <FontAwesomeIcon icon={faEye} /> {t('map.bus.allOn')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => busPrefs.setDisabledRoutes(busRoutes.map((route) => route.name))}
+                  >
+                    <FontAwesomeIcon icon={faEyeSlash} /> {t('map.bus.allOff')}
+                  </Button>
+                </S.BusQuickActionsRow>
+              )}
               {busRoutes.length === 0 ? (
                 <S.ChecklistEmpty>{t('map.noRoutesYet')}</S.ChecklistEmpty>
               ) : (
