@@ -86,7 +86,7 @@ export const S = {
   // scrollable detail view in place when a route is selected (see the $detail prop).
   // $tall covers both a route's detail view and the dragged-open expanded list — anything
   // other than the default slim chip-row peek.
-  BusDock: styled.div<{ $tall: boolean }>`
+  BusDock: styled.div<{ $tall: boolean; $dragging: boolean }>`
     position: absolute;
     left: 0;
     right: 0;
@@ -107,7 +107,13 @@ export const S = {
     box-shadow: ${shadow.sheetUp};
     animation: ${slideUp} ${motion.duration.base} ${motion.easing.standard};
     overflow-y: ${({ $tall }) => ($tall ? 'auto' : 'visible')};
-    transition: max-height ${motion.duration.base} ${motion.easing.standard};
+    // transform is mutated directly (not via a React-state style prop) on every pointermove for
+    // 1:1 tracking during an active drag — transitioning it then would lag a frame behind the
+    // finger, so the transition only applies once the drag ends and the inline transform is
+    // cleared back to the stylesheet's own value, which is when a smooth snap-back actually
+    // reads as intentional rather than laggy.
+    transition: max-height ${motion.duration.base} ${motion.easing.standard}${({ $dragging }) =>
+      $dragging ? '' : `, transform ${motion.duration.fast} ${motion.easing.standard}`};
   `,
   // touch-action: none keeps touchmove from also scrolling the page behind it while a drag on
   // the handle is in progress.

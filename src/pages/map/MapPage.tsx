@@ -549,6 +549,9 @@ export function MapPage() {
   // dock state alongside "nothing selected" (peek chips) and "a route selected" (detail).
   const [busDockExpanded, setBusDockExpanded] = useState(false)
   const busDockDragStartY = useRef<number | null>(null)
+  // Only toggled at drag start/end (not per pointermove) — drives whether BusDock's transform
+  // transition is on (snapping back after release) or off (tracking the finger 1:1 while held).
+  const [busDockDragging, setBusDockDragging] = useState(false)
   const [routes, setRoutes] = useState<PassioRoute[]>([])
   const [liveBuses, setLiveBuses] = useState<PassioBus[]>([])
   const [athensLiveBuses, setAthensLiveBuses] = useState<AthensBus[]>([])
@@ -694,6 +697,13 @@ export function MapPage() {
     // otherwise, same reason setMyDorm/startDirectionsTo/etc. are exposed this way too.
     getLatestBuses: () => PassioBus[]
   } | null>(null)
+
+  // See the matching .dawghub-no-overscroll-refresh rule in GlobalStyles.tsx — only suppresses
+  // the browser/PWA's native pull-to-refresh while this page is actually mounted.
+  useEffect(() => {
+    document.documentElement.classList.add('dawghub-no-overscroll-refresh')
+    return () => document.documentElement.classList.remove('dawghub-no-overscroll-refresh')
+  }, [])
 
   useEffect(() => {
     mapActionsRef.current?.applyLibraryFilter(libraryPrefs.favorites)
@@ -2470,15 +2480,33 @@ export function MapPage() {
   // route list (expanded) — a release with barely any vertical movement is treated as a plain
   // tap instead, toggling the current state rather than requiring an exact direction.
   const BUS_DOCK_DRAG_THRESHOLD_PX = 24
+  // How far (px) the dock visibly follows the finger mid-drag, clamped well short of the real
+  // peek/expanded height difference — this is just a "yes, I'm tracking your finger" nudge, not
+  // a live preview of the final open/closed layout (the chip row and the expanded list are
+  // different content, not two heights of the same content, so there's nothing to reveal
+  // underneath as you drag). Without any live feedback at all the gesture read as unresponsive
+  // ("불편하고 힘들어") even once it was working correctly underneath.
+  const BUS_DOCK_RUBBER_BAND_MAX_PX = 28
 
   function handleBusDockDragStart(event: ReactPointerEvent<HTMLDivElement>) {
     busDockDragStartY.current = event.clientY
+    setBusDockDragging(true)
     event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function handleBusDockDragMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const startY = busDockDragStartY.current
+    if (startY == null || !busSheetRef.current) return
+    const draggedUp = startY - event.clientY
+    const clamped = Math.max(-BUS_DOCK_RUBBER_BAND_MAX_PX, Math.min(BUS_DOCK_RUBBER_BAND_MAX_PX, draggedUp))
+    busSheetRef.current.style.transform = `translateY(${-clamped}px)`
   }
 
   function handleBusDockDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
     const startY = busDockDragStartY.current
     busDockDragStartY.current = null
+    setBusDockDragging(false)
+    if (busSheetRef.current) busSheetRef.current.style.transform = ''
     if (startY == null) return
     const draggedUp = startY - event.clientY
     if (Math.abs(draggedUp) < BUS_DOCK_DRAG_THRESHOLD_PX) {
@@ -2974,9 +3002,11 @@ export function MapPage() {
         <S.BusDock
           ref={busSheetRef}
           $tall={selectedBusRoute != null || selectedAthensRoute != null || busDockExpanded}
+          $dragging={busDockDragging}
         >
           <S.BusDockHandleRow
             onPointerDown={handleBusDockDragStart}
+            onPointerMove={handleBusDockDragMove}
             onPointerUp={handleBusDockDragEnd}
             onPointerCancel={handleBusDockDragEnd}
           >

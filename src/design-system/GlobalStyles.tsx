@@ -73,6 +73,18 @@ const styles = css`
     touch-action: manipulation;
   }
 
+  /* Toggled on <html> only while MapPage is mounted (see its own mount effect) — the map fills
+     the whole viewport with no scrollable body content of its own, so any vertical drag that
+     isn't consumed by Leaflet's own panning (e.g. starting on the bus dock's drag handle)
+     chains straight up into the browser/PWA's native pull-to-refresh instead, which both
+     reloads the page unexpectedly and fights the dock's own drag gesture for the same touch.
+     Scoped to just this class (not applied globally) since pull-to-refresh is still a
+     reasonable gesture on other tabs. */
+  html.dawghub-no-overscroll-refresh,
+  html.dawghub-no-overscroll-refresh body {
+    overscroll-behavior-y: none;
+  }
+
   body {
     margin: 0;
     overflow-x: hidden;
