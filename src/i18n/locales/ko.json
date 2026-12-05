@@ -359,6 +359,18 @@
       "vsOpponent": "vs {{opponent}}",
       "atOpponent": "@ {{opponent}}",
       "live": "LIVE"
+    },
+    "search": {
+      "button": "검색",
+      "title": "캠퍼스 검색",
+      "placeholder": "건물, 기숙사, 식당 등을 검색하세요",
+      "empty": "일치하는 장소가 없습니다",
+      "categoryLibrary": "도서관",
+      "categoryDining": "식당",
+      "categoryGym": "체육관",
+      "categoryHousing": "기숙사",
+      "categoryAcademic": "강의동",
+      "categoryOther": "캠퍼스 건물"
     }
   },
   "friends": {

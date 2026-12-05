@@ -128,6 +128,7 @@ const BASE_ZOOM = 15
 // Close enough to read a single building clearly without the tiles pixelating (map's maxZoom is 19).
 const FOCUS_ZOOM = 18
 const FOCUS_FLY_DURATION_S = 1.2
+const SEARCH_MAX_RESULTS = 20
 // A little over two ripple cycles (see .dawghub-ripple in GlobalStyles.tsx) so the marker is
 // removed on a clean fade-out beat rather than mid-pulse.
 const RIPPLE_DURATION_MS = 2900
@@ -353,6 +354,32 @@ const RIPPLE_ICON = L.divIcon({
   iconAnchor: [0, 0],
 })
 
+const SEARCH_RESULT_ICON = themedIcon(faMapPin, category.search)
+
+// Buildings don't carry a dedicated "is this a library/dining hall/gym" field — those are each
+// their own curated name list (see LIBRARY/DINING/GYM_BUILDING_NAMES) layered on top of the
+// coarser buildingUse the GIS data actually has. Mirrors the icon/color choices drawerRows
+// already uses per layer, so a search result reads as the same place the Layers drawer would
+// show it as.
+function categorizeBuilding(building: UgaBuilding): { icon: IconDefinition; color: string; labelKey: string } {
+  if ((LIBRARY_BUILDING_NAMES as readonly string[]).includes(building.name)) {
+    return { icon: BOOK_OPEN_READER_ICON, color: category.library, labelKey: 'map.search.categoryLibrary' }
+  }
+  if ((DINING_BUILDING_NAMES as readonly string[]).includes(building.name)) {
+    return { icon: UTENSILS_ICON_DEF, color: category.dining, labelKey: 'map.search.categoryDining' }
+  }
+  if ((GYM_BUILDING_NAMES as readonly string[]).includes(building.name)) {
+    return { icon: DUMBBELL_ICON_DEF, color: category.gym, labelKey: 'map.search.categoryGym' }
+  }
+  if (building.buildingUse === 'Housing') {
+    return { icon: faHouse, color: HOUSING_DOT_COLOR, labelKey: 'map.search.categoryHousing' }
+  }
+  if (building.buildingUse === 'Academics') {
+    return { icon: faGraduationCap, color: ACADEMICS_DOT_COLOR, labelKey: 'map.search.categoryAcademic' }
+  }
+  return { icon: faMapPin, color: category.search, labelKey: 'map.search.categoryOther' }
+}
+
 // How close (in meters) GPS has to get to a leg's endpoint before live navigation advances to
 // the next leg. Buses stop at a defined point but people don't board/alight from the exact
 // GPS coordinate of the stop, and GPS accuracy itself is coarser outdoors on foot too — a
@@ -534,6 +561,11 @@ export function MapPage() {
   // currently selected. Cleared on going back to the list or closing the sheet.
   const [focusedStopId, setFocusedStopId] = useState<string | null>(null)
   const [allBuildingNames, setAllBuildingNames] = useState<string[]>([])
+  // Full building records (not just names) so search results can show a category badge and
+  // resolve straight to coordinates without an extra fetchUgaBuildings() round trip on select.
+  const [allBuildings, setAllBuildings] = useState<UgaBuilding[]>([])
+  const [searchPanelOpen, setSearchPanelOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
 
   const [directionsPanelOpen, setDirectionsPanelOpen] = useState(false)
   const [originPoint, setOriginPoint] = useState<DirectionsPoint | null>(null)
@@ -654,6 +686,7 @@ export function MapPage() {
     setPickMode: (mode: 'origin' | 'destination' | 'return' | null) => void
     startDirectionsTo: (point: { lat: number; lng: number; label: string }) => void
     focusOnPoint: (point: { lat: number; lng: number }) => void
+    focusOnBuilding: (building: UgaBuilding) => void
     applyFootballMarker: (games: FootballGame[]) => void
     // Live bus positions, for handleGetDirections to pass into planTrip (near-term wait
     // accuracy on a trip's first boarding leg) — latestBuses itself is a plain closure
@@ -1981,6 +2014,31 @@ export function MapPage() {
       }, RIPPLE_DURATION_MS)
     }
 
+    // Jumping to a search result from the search panel. A plain focusOnPoint ripple works for
+    // a quick glance, but a search result is usually someone trying to actually identify a
+    // building by name — so this also drops a real, labeled, popup-bound marker (replacing
+    // whichever one the last search selected), same as tapping an existing library/dining/gym
+    // marker would show, even for buildings (most academic ones) that have no marker of their
+    // own on the map otherwise.
+    let searchResultMarker: L.Marker | null = null
+
+    function focusOnBuilding(building: UgaBuilding) {
+      map.flyTo([building.latitude, building.longitude], FOCUS_ZOOM, { duration: FOCUS_FLY_DURATION_S })
+
+      if (searchResultMarker) map.removeLayer(searchResultMarker)
+      searchResultMarker = L.marker([building.latitude, building.longitude], { icon: SEARCH_RESULT_ICON }).addTo(map)
+      bindReactPopup(
+        searchResultMarker,
+        <MapInfoPopup
+          name={building.name}
+          onDirections={() =>
+            startDirectionsTo({ lat: building.latitude, lng: building.longitude, label: building.name })
+          }
+        />,
+      )
+      searchResultMarker.openPopup()
+    }
+
     mapActionsRef.current = {
       applyLibraryFilter,
       applyDiningFilter,
@@ -2007,6 +2065,7 @@ export function MapPage() {
       },
       startDirectionsTo,
       focusOnPoint,
+      focusOnBuilding,
       applyFootballMarker,
       getLatestBuses: () => latestBuses,
     }
@@ -2140,6 +2199,7 @@ export function MapPage() {
         )
         setSelectedAcademicBuildings(mapPreference.myAcademicBuildings)
         setAllBuildingNames(buildings.map((building) => building.name).sort())
+        setAllBuildings(buildings)
       })
       .catch(() => {
         // Campus building/class layers are a nice-to-have — ignore transient failures.
@@ -2444,6 +2504,18 @@ export function MapPage() {
     }
   }
 
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return []
+    return allBuildings.filter((building) => building.name.toLowerCase().includes(query)).slice(0, SEARCH_MAX_RESULTS)
+  }, [searchQuery, allBuildings])
+
+  function handleSelectSearchResult(building: UgaBuilding) {
+    mapActionsRef.current?.focusOnBuilding(building)
+    setSearchPanelOpen(false)
+    setSearchQuery('')
+  }
+
   async function resolveDirectionsPoint(point: DirectionsPoint | null, inputValue: string): Promise<DirectionsPoint | null> {
     if (point) return point
     const trimmed = inputValue.trim()
@@ -2595,6 +2667,62 @@ export function MapPage() {
               <FontAwesomeIcon icon={faRoute} />
             </IconButton>
           </S.DirectionsButtonSlot>
+          <S.SearchButtonSlot>
+            <IconButton
+              size="lg"
+              aria-pressed={searchPanelOpen}
+              aria-label={t('map.search.button')}
+              onClick={() => setSearchPanelOpen(true)}
+            >
+              <FontAwesomeIcon icon={faMagnifyingGlass} />
+            </IconButton>
+          </S.SearchButtonSlot>
+        </>
+      )}
+
+      {searchPanelOpen && (
+        <>
+          <S.DrawerBackdrop onClick={() => setSearchPanelOpen(false)} />
+          <S.Drawer>
+            <S.DrawerHeader>
+              <S.DrawerTitle>{t('map.search.title')}</S.DrawerTitle>
+              <IconButton aria-label={t('schedule.close')} onClick={() => setSearchPanelOpen(false)}>
+                <FontAwesomeIcon icon={faXmark} />
+              </IconButton>
+            </S.DrawerHeader>
+            <S.SearchInputWrap>
+              <Input
+                autoFocus
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={t('map.search.placeholder')}
+                aria-label={t('map.search.placeholder')}
+              />
+            </S.SearchInputWrap>
+            {searchQuery.trim() && searchResults.length === 0 && (
+              <S.SearchEmptyState>{t('map.search.empty')}</S.SearchEmptyState>
+            )}
+            <S.DrawerList>
+              {searchResults.map((building) => {
+                const { icon, color, labelKey } = categorizeBuilding(building)
+                return (
+                  <S.DrawerRow
+                    key={building.name}
+                    type="button"
+                    onClick={() => handleSelectSearchResult(building)}
+                  >
+                    <S.LayerChipIcon $background={color}>
+                      <FontAwesomeIcon icon={icon} />
+                    </S.LayerChipIcon>
+                    <S.DrawerRowText>
+                      <S.DrawerRowLabel $active>{building.name}</S.DrawerRowLabel>
+                      <S.DrawerRowSubtitle>{t(labelKey)}</S.DrawerRowSubtitle>
+                    </S.DrawerRowText>
+                  </S.DrawerRow>
+                )
+              })}
+            </S.DrawerList>
+          </S.Drawer>
         </>
       )}
 

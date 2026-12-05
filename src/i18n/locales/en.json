@@ -359,6 +359,18 @@
       "vsOpponent": "vs {{opponent}}",
       "atOpponent": "@ {{opponent}}",
       "live": "LIVE"
+    },
+    "search": {
+      "button": "Search",
+      "title": "Search campus",
+      "placeholder": "Search buildings, dorms, dining halls...",
+      "empty": "No matching places",
+      "categoryLibrary": "Library",
+      "categoryDining": "Dining hall",
+      "categoryGym": "Gym",
+      "categoryHousing": "Residence hall",
+      "categoryAcademic": "Academic building",
+      "categoryOther": "Campus building"
     }
   },
   "friends": {

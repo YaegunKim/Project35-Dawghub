@@ -538,6 +538,22 @@ export const S = {
     right: ${spacing.base};
     z-index: ${zIndex.overlay};
   `,
+  SearchButtonSlot: styled.div`
+    position: absolute;
+    top: calc(${spacing.base} + 44px + ${spacing.sm} + 44px + ${spacing.sm});
+    right: ${spacing.base};
+    z-index: ${zIndex.overlay};
+  `,
+  SearchInputWrap: styled.div`
+    padding: ${spacing.base};
+    border-bottom: 1px solid var(--border);
+  `,
+  SearchEmptyState: styled.div`
+    padding: ${spacing.base};
+    color: var(--text-muted);
+    font-size: 14px;
+    text-align: center;
+  `,
   // Pinned to the top, like Google/Naver Maps' own directions panels — the origin/destination
   // fields are what a rider looks for first and re-checks most often (swap, retype a stop),
   // so they stay anchored in the same spot regardless of how tall the results below get.

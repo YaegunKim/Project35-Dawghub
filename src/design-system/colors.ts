@@ -47,6 +47,7 @@ export const category = {
   directionsWalk: '#0d9488',
   directionsOrigin: '#16a34a',
   directionsDestination: '#dc2626',
+  search: '#db2777',
   // Each Community board gets its own accent color (like Everytime/Karrot's per-section
   // color identity) so the board list and each board's own chrome read as visually
   // distinct areas of the app, not one undifferentiated gray forum shell.
