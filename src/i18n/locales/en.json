@@ -299,6 +299,8 @@
       "back": "Back to routes",
       "favorite": "Favorite this route",
       "busesActive": "{{count}} buses active",
+      "operatingSectionTitle": "Operating now",
+      "notOperatingSectionTitle": "Not running now",
       "beforeFirstBus": "First bus ~{{time}}",
       "afterLastBusKnown": "Ended today · next {{weekday}} ~{{time}}",
       "afterLastBusUnknown": "Service ended for today",

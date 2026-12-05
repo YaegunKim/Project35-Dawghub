@@ -1,6 +1,6 @@
 import styled from '@emotion/styled'
 import { keyframes } from '@emotion/react'
-import { brand } from '../../design-system/colors'
+import { brand, category } from '../../design-system/colors'
 import { radius } from '../../design-system/radius'
 import { shadow } from '../../design-system/shadow'
 import { spacing } from '../../design-system/spacing'
@@ -84,13 +84,18 @@ export const S = {
   // docked to the bottom edge like DirectionsBottomSheet, but with no closed state: it's always
   // showing the chip row (BusChipRow below) once there's route data, and swaps to a taller
   // scrollable detail view in place when a route is selected (see the $detail prop).
-  BusDock: styled.div<{ $detail: boolean }>`
+  // $tall covers both a route's detail view and the dragged-open expanded list — anything
+  // other than the default slim chip-row peek.
+  BusDock: styled.div<{ $tall: boolean }>`
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: ${zIndex.overlay + 50};
-    max-height: ${({ $detail }) => ($detail ? '42vh' : 'none')};
+    // A concrete peek height (not "none") so the max-height transition below actually has two
+    // real values to interpolate between — "none" doesn't reliably animate across browsers.
+    // Tall enough that it never clips the one-line chip row itself.
+    max-height: ${({ $tall }) => ($tall ? '42vh' : '110px')};
     display: flex;
     flex-direction: column;
     gap: ${spacing.sm};
@@ -101,13 +106,39 @@ export const S = {
     background: var(--bg);
     box-shadow: ${shadow.sheetUp};
     animation: ${slideUp} ${motion.duration.base} ${motion.easing.standard};
-    overflow-y: ${({ $detail }) => ($detail ? 'auto' : 'visible')};
+    overflow-y: ${({ $tall }) => ($tall ? 'auto' : 'visible')};
+    transition: max-height ${motion.duration.base} ${motion.easing.standard};
   `,
+  // touch-action: none keeps touchmove from also scrolling the page behind it while a drag on
+  // the handle is in progress.
   BusDockHandleRow: styled.div`
     position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 4px 0;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  `,
+  BusExpandedList: styled.div`
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  `,
+  BusSectionTitle: styled.div<{ $first: boolean }>`
+    margin-top: ${({ $first }) => ($first ? 0 : '8px')};
+    padding: 4px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  `,
+  BusListRow: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${spacing.sm};
   `,
   BusDockSettingsButton: styled.button`
     position: absolute;
@@ -213,6 +244,38 @@ export const S = {
     font-size: 13px;
     color: var(--text-muted);
   `,
+  // Athens routes have no live per-stop ETA (no ordered GTFS trip sequence to walk the way
+  // UGA's BusRouteStopTimeline does) — this is deliberately simpler: just the stops this route
+  // serves, in their approximate travel order, each tappable to fly the map there.
+  AthensStopList: styled.div`
+    display: flex;
+    flex-direction: column;
+  `,
+  AthensStopRow: styled.button`
+    display: flex;
+    align-items: center;
+    gap: ${spacing.sm};
+    padding: 7px 2px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    border-radius: ${radius.sm};
+
+    &:hover {
+      background: var(--bg-elevated);
+    }
+  `,
+  AthensStopDot: styled.span`
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: ${category.athensTransit};
+  `,
   BusScheduleLink: styled.button`
     display: inline-flex;
     align-items: center;
@@ -302,6 +365,8 @@ export const S = {
   DrawerRow: styled.button`
     display: flex;
     align-items: center;
+    flex: 1;
+    min-width: 0;
     gap: ${spacing.md};
     padding: ${spacing.md};
     border: none;

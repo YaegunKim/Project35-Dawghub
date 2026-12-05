@@ -1,5 +1,6 @@
 import GtfsRealtimeBindings from 'gtfs-realtime-bindings'
 import { isPointOnUgaAthensCampus, nearestUgaAthensCampusBoundaryMeters } from './campusBoundary'
+import { nearestPolylineIndex } from './passio'
 
 // Athens-Clarke County Transit — the city's public bus system, a separate agency from UGA's
 // own Passio-based campus buses (see passio.ts). Runs on the Avail/AvailTec InfoPoint
@@ -81,6 +82,25 @@ export function campusRelevantAthensRouteIds(routes: AthensRoute[], stops: Athen
   )
 
   return new Set(routes.filter((route) => route.stopIds.some((stopId) => relevantStopIds.has(stopId))).map((route) => route.id))
+}
+
+// AthensRoute.stopIds is membership-only (no real travel sequence — see its own comment: a
+// route usually runs two directions, so there's no single canonical order the way a UGA
+// Passio route's own stop list already comes pre-ordered in). Approximates one anyway by
+// projecting each stop onto the route's own flattened shape and sorting by how far along that
+// shape it lands — reuses passio.ts's nearestPolylineIndex (already generic over any
+// point/flatPoints pair) rather than a second implementation of the same nearest-point search.
+// Good enough to replace an otherwise-empty route detail view with *something* concrete; not a
+// claim that this matches the real inbound/outbound trip order GTFS itself doesn't expose here.
+export function orderStopsAlongRoute(route: AthensRoute, stops: AthensStop[]): AthensStop[] {
+  const stopById = new Map(stops.map((stop) => [stop.id, stop]))
+  const flatPoints = route.segments.flat()
+  return route.stopIds
+    .map((stopId) => stopById.get(stopId))
+    .filter((stop): stop is AthensStop => stop != null)
+    .map((stop) => ({ stop, index: nearestPolylineIndex([stop.latitude, stop.longitude], flatPoints) }))
+    .sort((a, b) => a.index - b.index)
+    .map(({ stop }) => stop)
 }
 
 export async function fetchAthensBuses(): Promise<AthensBus[]> {

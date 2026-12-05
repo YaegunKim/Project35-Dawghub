@@ -299,6 +299,8 @@
       "back": "노선 목록으로",
       "favorite": "이 노선 즐겨찾기",
       "busesActive": "버스 {{count}}대 운행 중",
+      "operatingSectionTitle": "지금 운행 중",
+      "notOperatingSectionTitle": "운행 중 아님",
       "beforeFirstBus": "첫차 약 {{time}}",
       "afterLastBusKnown": "오늘 운행 종료 · 다음 {{weekday}} 약 {{time}}",
       "afterLastBusUnknown": "오늘 운행 종료",

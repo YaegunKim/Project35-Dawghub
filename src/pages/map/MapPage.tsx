@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -60,6 +60,7 @@ import {
   campusRelevantAthensRouteIds as computeCampusRelevantAthensRouteIds,
   fetchAthensBuses,
   fetchAthensRoutesAndStops,
+  orderStopsAlongRoute,
   type AthensBus,
   type AthensRoute,
   type AthensStop,
@@ -517,6 +518,10 @@ export function MapPage() {
   const [runningRoutes, setRunningRoutes] = useState<Set<string>>(new Set())
   const [busSettingsOpen, setBusSettingsOpen] = useState(false)
   const [showBusScheduleModal, setShowBusScheduleModal] = useState(false)
+  // Whether the chip row has been dragged open into the full vertical route list — a third
+  // dock state alongside "nothing selected" (peek chips) and "a route selected" (detail).
+  const [busDockExpanded, setBusDockExpanded] = useState(false)
+  const busDockDragStartY = useRef<number | null>(null)
   const [routes, setRoutes] = useState<PassioRoute[]>([])
   const [liveBuses, setLiveBuses] = useState<PassioBus[]>([])
   const [athensLiveBuses, setAthensLiveBuses] = useState<AthensBus[]>([])
@@ -713,6 +718,7 @@ export function MapPage() {
       setSelectedBusRoute(null)
       setSelectedAthensRoute(null)
       setFocusedStopId(null)
+      setBusDockExpanded(false)
     }
   }, [directionsPanelOpen])
 
@@ -818,6 +824,36 @@ export function MapPage() {
     return a.label.localeCompare(b.label)
   })
 
+  function isRowFavorited(row: BusSheetRow) {
+    return row.system === 'uga' ? busPrefs.favoriteRoutes.includes(row.routeId) : athensTransitPrefs.isFavorite(row.routeId)
+  }
+
+  function selectBusSheetRow(row: BusSheetRow) {
+    if (row.system === 'uga') {
+      setSelectedBusRoute(row.routeId)
+      setSelectedAthensRoute(null)
+    } else {
+      setSelectedAthensRoute(row.routeId)
+      setSelectedBusRoute(null)
+      // Reuses the drawer's own activation path (not a direct setVisible) so the Athens layer
+      // group actually gets attached to the map, not just flagged "on" in state — toggleLayer
+      // does both.
+      if (!visible.athensTransit) toggleLayer('athensTransit')
+    }
+    setFocusedStopId(null)
+  }
+
+  // Shown when the chip row is dragged open — operating routes first, favorited routes first
+  // within those, and the existing GPS-relevance order as the stable tiebreak within each group
+  // (Array#sort is stable, so this just re-groups busSheetRows without losing that ordering).
+  const expandedBusRows = [...busSheetRows].sort((a, b) => {
+    if (a.operating !== b.operating) return a.operating ? -1 : 1
+    const aFav = isRowFavorited(a)
+    const bFav = isRowFavorited(b)
+    if (aFav !== bFav) return aFav ? -1 : 1
+    return 0
+  })
+
   const selectedRouteData = selectedBusRoute ? (routes.find((route) => route.name === selectedBusRoute) ?? null) : null
   const selectedRouteBuses = selectedBusRoute ? liveBuses.filter((bus) => bus.route === selectedBusRoute) : []
   const selectedAthensRouteData = selectedAthensRoute
@@ -826,6 +862,9 @@ export function MapPage() {
   const selectedAthensRouteBuses = selectedAthensRouteData
     ? athensLiveBuses.filter((bus) => bus.routeId === selectedAthensRouteData.id)
     : []
+  // Approximate travel order (see orderStopsAlongRoute) — this is the one thing that used to
+  // leave an Athens route's detail view almost empty next to a UGA route's full stop timeline.
+  const selectedAthensRouteStops = selectedAthensRouteData ? orderStopsAlongRoute(selectedAthensRouteData, athensStops) : []
 
   // Advances to the next leg once GPS gets close enough to the current leg's endpoint —
   // walking legs end at a stop or the destination, bus legs end at the alighting stop.
@@ -2352,6 +2391,28 @@ export function MapPage() {
     setShowBusScheduleModal(false)
   }
 
+  // Dragging the handle up/down toggles between the chip row (peek) and the full vertical
+  // route list (expanded) — a release with barely any vertical movement is treated as a plain
+  // tap instead, toggling the current state rather than requiring an exact direction.
+  const BUS_DOCK_DRAG_THRESHOLD_PX = 24
+
+  function handleBusDockDragStart(event: ReactPointerEvent<HTMLDivElement>) {
+    busDockDragStartY.current = event.clientY
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function handleBusDockDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    const startY = busDockDragStartY.current
+    busDockDragStartY.current = null
+    if (startY == null) return
+    const draggedUp = startY - event.clientY
+    if (Math.abs(draggedUp) < BUS_DOCK_DRAG_THRESHOLD_PX) {
+      setBusDockExpanded((prev) => !prev)
+      return
+    }
+    setBusDockExpanded(draggedUp > 0)
+  }
+
   function closeDirectionsPanel() {
     setDirectionsPanelOpen(false)
     setPickingFor(null)
@@ -2767,13 +2828,25 @@ export function MapPage() {
           button before you can reach the thing it opens. There's no closed state to get stuck
           in anymore — only "nothing selected" (chip row) vs. "a route selected" (detail). */}
       {!directionsPanelOpen && busSheetRows.length > 0 && (
-        <S.BusDock ref={busSheetRef} $detail={selectedBusRoute != null || selectedAthensRoute != null}>
-          <S.BusDockHandleRow>
+        <S.BusDock
+          ref={busSheetRef}
+          $tall={selectedBusRoute != null || selectedAthensRoute != null || busDockExpanded}
+        >
+          <S.BusDockHandleRow
+            onPointerDown={handleBusDockDragStart}
+            onPointerUp={handleBusDockDragEnd}
+            onPointerCancel={handleBusDockDragEnd}
+          >
             <S.BottomSheetHandle />
             <S.BusDockSettingsButton
               aria-label={t('map.bus.settings')}
               title={t('map.bus.settings')}
               onClick={() => setBusSettingsOpen(true)}
+              // Stops the drag handlers on the row this sits inside from also firing a
+              // tap-to-toggle — otherwise opening Settings would also flip the dock's
+              // peek/expanded state out from under it.
+              onPointerDown={(event) => event.stopPropagation()}
+              onPointerUp={(event) => event.stopPropagation()}
             >
               <FontAwesomeIcon icon={faGear} />
             </S.BusDockSettingsButton>
@@ -2839,12 +2912,73 @@ export function MapPage() {
                   ? t('map.bus.busesActive', { count: selectedAthensRouteBuses.length })
                   : t('map.bus.notOperating')}
               </S.BusSheetStatusLine>
+
+              {selectedAthensRouteStops.length > 0 && (
+                <S.AthensStopList>
+                  {selectedAthensRouteStops.map((stop) => (
+                    <S.AthensStopRow
+                      key={stop.id}
+                      type="button"
+                      onClick={() => mapActionsRef.current?.focusOnPoint({ lat: stop.latitude, lng: stop.longitude })}
+                    >
+                      <S.AthensStopDot />
+                      <span>{stop.name}</span>
+                    </S.AthensStopRow>
+                  ))}
+                </S.AthensStopList>
+              )}
             </>
+          ) : busDockExpanded ? (
+            <S.BusExpandedList>
+              {expandedBusRows.map((row, index) => {
+                const favorited = isRowFavorited(row)
+                const systemLabel = row.system === 'uga' ? t('map.legend.bus') : t('map.legend.athensTransit')
+                const label = row.operating ? `${systemLabel} · ${row.label}` : `${systemLabel} · ${row.label} (${t('map.bus.notOperating')})`
+                // expandedBusRows is already grouped operating-first (see its own sort) — a
+                // plain "did the flag change since the previous row" check is enough to find
+                // each group's starting edge without a separate grouping pass.
+                const isSectionStart = index === 0 || expandedBusRows[index - 1].operating !== row.operating
+                return (
+                  <Fragment key={row.key}>
+                    {isSectionStart && (
+                      <S.BusSectionTitle $first={index === 0}>
+                        {row.operating ? t('map.bus.operatingSectionTitle') : t('map.bus.notOperatingSectionTitle')}
+                      </S.BusSectionTitle>
+                    )}
+                    <S.BusListRow>
+                    <S.DrawerRow type="button" aria-label={label} onClick={() => selectBusSheetRow(row)}>
+                      <S.LayerChipIcon $background={row.color}>{row.code}</S.LayerChipIcon>
+                      <S.DrawerRowText>
+                        <S.DrawerRowLabel $active={row.operating}>{row.label}</S.DrawerRowLabel>
+                        <S.DrawerRowSubtitle>
+                          {row.operating ? systemLabel : `${systemLabel} · ${t('map.bus.notOperating')}`}
+                        </S.DrawerRowSubtitle>
+                      </S.DrawerRowText>
+                      <S.DrawerRowChevron>
+                        <FontAwesomeIcon icon={faChevronRight} />
+                      </S.DrawerRowChevron>
+                    </S.DrawerRow>
+                    <S.BusFavoriteButton
+                      type="button"
+                      $active={favorited}
+                      aria-pressed={favorited}
+                      aria-label={t('map.bus.favorite')}
+                      onClick={() => {
+                        if (row.system === 'uga') busPrefs.toggleFavorite(row.routeId)
+                        else athensTransitPrefs.toggleFavorite(row.routeId)
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faStar} />
+                    </S.BusFavoriteButton>
+                  </S.BusListRow>
+                  </Fragment>
+                )
+              })}
+            </S.BusExpandedList>
           ) : (
             <S.BusChipRow>
               {busSheetRows.map((row) => {
-                const favorited =
-                  row.system === 'uga' ? busPrefs.favoriteRoutes.includes(row.routeId) : athensTransitPrefs.isFavorite(row.routeId)
+                const favorited = isRowFavorited(row)
                 const systemLabel = row.system === 'uga' ? t('map.legend.bus') : t('map.legend.athensTransit')
                 const label = row.operating ? `${systemLabel} · ${row.label}` : `${systemLabel} · ${row.label} (${t('map.bus.notOperating')})`
                 return (
@@ -2854,20 +2988,7 @@ export function MapPage() {
                     $operating={row.operating}
                     aria-label={label}
                     title={label}
-                    onClick={() => {
-                      if (row.system === 'uga') {
-                        setSelectedBusRoute(row.routeId)
-                        setSelectedAthensRoute(null)
-                      } else {
-                        setSelectedAthensRoute(row.routeId)
-                        setSelectedBusRoute(null)
-                        // Reuses the drawer's own activation path (not a direct setVisible) so
-                        // the Athens layer group actually gets attached to the map, not just
-                        // flagged "on" in state — toggleLayer does both.
-                        if (!visible.athensTransit) toggleLayer('athensTransit')
-                      }
-                      setFocusedStopId(null)
-                    }}
+                    onClick={() => selectBusSheetRow(row)}
                   >
                     <S.LayerChipIcon $background={row.color}>{row.code}</S.LayerChipIcon>
                     <span>{row.label}</span>
