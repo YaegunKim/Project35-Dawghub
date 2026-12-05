@@ -549,6 +549,15 @@ export function MapPage() {
   // dock state alongside "nothing selected" (peek chips) and "a route selected" (detail).
   const [busDockExpanded, setBusDockExpanded] = useState(false)
   const busDockDragStartY = useRef<number | null>(null)
+  // The dock's own on-screen height (getBoundingClientRect, not a fixed constant) at the moment
+  // the current drag started — base for the live height-follow math, since a drag can start from
+  // peek, expanded, or a route's detail view, each a different starting height.
+  const busDockDragBaseHeightPx = useRef<number | null>(null)
+  // Last pointermove's (y, timestamp), for a simple px/ms velocity estimate — lets a quick flick
+  // commit to a direction on release even if the total distance dragged was small, instead of
+  // forcing every open/close through the same fixed distance threshold.
+  const busDockDragLastMove = useRef<{ y: number; t: number } | null>(null)
+  const busDockDragVelocity = useRef(0)
   // Only toggled at drag start/end (not per pointermove) — drives whether BusDock's transform
   // transition is on (snapping back after release) or off (tracking the finger 1:1 while held).
   const [busDockDragging, setBusDockDragging] = useState(false)
@@ -2476,44 +2485,110 @@ export function MapPage() {
     setShowBusScheduleModal(false)
   }
 
-  // Dragging the handle up/down toggles between the chip row (peek) and the full vertical
-  // route list (expanded) — a release with barely any vertical movement is treated as a plain
-  // tap instead, toggling the current state rather than requiring an exact direction.
-  const BUS_DOCK_DRAG_THRESHOLD_PX = 24
-  // How far (px) the dock visibly follows the finger mid-drag, clamped well short of the real
-  // peek/expanded height difference — this is just a "yes, I'm tracking your finger" nudge, not
-  // a live preview of the final open/closed layout (the chip row and the expanded list are
-  // different content, not two heights of the same content, so there's nothing to reveal
-  // underneath as you drag). Without any live feedback at all the gesture read as unresponsive
-  // ("불편하고 힘들어") even once it was working correctly underneath.
-  const BUS_DOCK_RUBBER_BAND_MAX_PX = 28
+  // Dragging the handle resizes the dock's own height live (height mutated directly on
+  // busSheetRef, not via transform, and not max-height either — see below) between its collapsed
+  // peek height and the expanded height, matching how Toss/당근마켓-style bottom sheets behave
+  // (the sheet's bottom edge always stays glued to the screen edge; only its top edge moves with
+  // the finger). An earlier version of this gesture translateY'd the whole dock and, since it's
+  // bottom-anchored, opened a visible gap underneath revealing the map/attribution behind it —
+  // the literal bug behind "바텀시트 하단 UI도 좀 이상하게 작동하네". A version after that used
+  // max-height instead of transform (no more gap), but max-height is only a ceiling — since the
+  // collapsed chip row's own content is shorter than that ceiling, the box never actually grew
+  // on screen until the ceiling finally exceeded the box's natural content size, so the drag still
+  // read as unresponsive for the first chunk of movement. height forces the box to exactly that
+  // size regardless of its content, which is why the content swap below (commit) has to happen
+  // almost immediately — otherwise a growing box would just reveal blank space under whichever
+  // content it started with instead of being filled by it.
+  const BUS_DOCK_PEEK_PX = 110
+  const BUS_DOCK_EXPANDED_VH_FRACTION = 0.42
+  // Past this much vertical movement (either direction), the dock commits to showing that
+  // direction's content (chip row vs. expanded list) for the rest of the drag — small enough
+  // that the "wrong content clipped to a tiny sliver" window right at drag start is imperceptible,
+  // but large enough to ignore pointer jitter. Re-evaluated on every pointermove (not a one-time
+  // latch), so changing your mind mid-drag and dragging back the other way is handled the same way.
+  const BUS_DOCK_COMMIT_PX = 6
+  // Separate, larger threshold for "was the whole gesture actually a drag, or just a tap?" at
+  // release — a real drag almost always ends up well past BUS_DOCK_COMMIT_PX, so this only
+  // matters for telling a genuine tap-to-toggle apart from a very short deliberate drag.
+  const BUS_DOCK_DRAG_THRESHOLD_PX = 16
+  // A flick past this speed (px/ms) commits to that direction on release regardless of distance
+  // dragged — without it, a fast short flick (very natural, very common on a real phone) would
+  // fall back to "whichever content is already committed", which can be wrong for a flick that
+  // reverses direction right at the end.
+  const BUS_DOCK_FLICK_VELOCITY_PX_MS = 0.5
+
+  function busDockExpandedHeightPx() {
+    return window.innerHeight * BUS_DOCK_EXPANDED_VH_FRACTION
+  }
 
   function handleBusDockDragStart(event: ReactPointerEvent<HTMLDivElement>) {
     busDockDragStartY.current = event.clientY
+    busDockDragBaseHeightPx.current = busSheetRef.current?.getBoundingClientRect().height ?? BUS_DOCK_PEEK_PX
+    busDockDragLastMove.current = { y: event.clientY, t: event.timeStamp }
+    busDockDragVelocity.current = 0
     setBusDockDragging(true)
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
   function handleBusDockDragMove(event: ReactPointerEvent<HTMLDivElement>) {
     const startY = busDockDragStartY.current
-    if (startY == null || !busSheetRef.current) return
+    const baseHeight = busDockDragBaseHeightPx.current
+    if (startY == null || baseHeight == null || !busSheetRef.current) return
+
     const draggedUp = startY - event.clientY
-    const clamped = Math.max(-BUS_DOCK_RUBBER_BAND_MAX_PX, Math.min(BUS_DOCK_RUBBER_BAND_MAX_PX, draggedUp))
-    busSheetRef.current.style.transform = `translateY(${-clamped}px)`
+    const expandedPx = busDockExpandedHeightPx()
+    const liveHeight = Math.max(BUS_DOCK_PEEK_PX, Math.min(expandedPx, baseHeight + draggedUp))
+    busSheetRef.current.style.height = `${liveHeight}px`
+
+    if (selectedBusRoute == null && selectedAthensRoute == null && Math.abs(draggedUp) > BUS_DOCK_COMMIT_PX) {
+      const past = draggedUp > 0
+      setBusDockExpanded((current) => (current === past ? current : past))
+    }
+
+    const last = busDockDragLastMove.current
+    if (last) {
+      const dt = event.timeStamp - last.t
+      if (dt > 0) busDockDragVelocity.current = (last.y - event.clientY) / dt
+    }
+    busDockDragLastMove.current = { y: event.clientY, t: event.timeStamp }
   }
 
   function handleBusDockDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
     const startY = busDockDragStartY.current
     busDockDragStartY.current = null
+    busDockDragBaseHeightPx.current = null
+    const velocity = busDockDragVelocity.current
+    busDockDragVelocity.current = 0
     setBusDockDragging(false)
-    if (busSheetRef.current) busSheetRef.current.style.transform = ''
+    if (busSheetRef.current) busSheetRef.current.style.height = ''
     if (startY == null) return
+
+    const inDetail = selectedBusRoute != null || selectedAthensRoute != null
     const draggedUp = startY - event.clientY
-    if (Math.abs(draggedUp) < BUS_DOCK_DRAG_THRESHOLD_PX) {
+    const flickedUp = velocity > BUS_DOCK_FLICK_VELOCITY_PX_MS
+    const flickedDown = velocity < -BUS_DOCK_FLICK_VELOCITY_PX_MS
+
+    if (inDetail) {
+      // A route's detail view is always at the expanded height — dragging it down far enough
+      // (or flicking down) dismisses back to the chip row, same destination the back button
+      // goes to, rather than just toggling a hidden "expanded" flag that detail doesn't render.
+      if (flickedDown || (!flickedUp && draggedUp < -BUS_DOCK_DRAG_THRESHOLD_PX)) {
+        clearBusSelection()
+      }
+      return
+    }
+
+    // Barely any movement (and no flick) is a plain tap, not a drag — toggle the current state.
+    // Past that, busDockExpanded has already been kept correct continuously by the move handler
+    // above (re-evaluated on every pointermove, not just past a one-time latch), so there's
+    // nothing left to decide here beyond the flick override.
+    if (Math.abs(draggedUp) < BUS_DOCK_DRAG_THRESHOLD_PX && !flickedUp && !flickedDown) {
       setBusDockExpanded((prev) => !prev)
       return
     }
-    setBusDockExpanded(draggedUp > 0)
+    if (flickedUp || flickedDown) {
+      setBusDockExpanded(flickedUp)
+    }
   }
 
   function closeDirectionsPanel() {

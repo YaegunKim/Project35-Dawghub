@@ -92,10 +92,16 @@ export const S = {
     right: 0;
     bottom: 0;
     z-index: ${zIndex.overlay + 50};
-    // A concrete peek height (not "none") so the max-height transition below actually has two
-    // real values to interpolate between — "none" doesn't reliably animate across browsers.
-    // Tall enough that it never clips the one-line chip row itself.
-    max-height: ${({ $tall }) => ($tall ? '42vh' : '110px')};
+    // A concrete settled ceiling (not "none") so the max-height transition below actually has two
+    // real values to interpolate between — "none" doesn't reliably animate across browsers. Tall
+    // enough that it never clips the one-line chip row itself. While a drag is live this is
+    // raised to a generous constant instead (80vh, comfortably above the real expanded height) so
+    // it never conflicts with the exact inline height handleBusDockDragMove sets on every
+    // pointermove for 1:1 finger tracking — height and max-height both apply simultaneously, and
+    // max-height wins when they conflict, so leaving this at the settled 110px/42vh during a drag
+    // would have silently clamped the live height back down regardless of what the drag math
+    // computed, undoing the whole point of tracking the finger.
+    max-height: ${({ $dragging, $tall }) => ($dragging ? '80vh' : $tall ? '42vh' : '110px')};
     display: flex;
     flex-direction: column;
     gap: ${spacing.sm};
@@ -106,14 +112,19 @@ export const S = {
     background: var(--bg);
     box-shadow: ${shadow.sheetUp};
     animation: ${slideUp} ${motion.duration.base} ${motion.easing.standard};
-    overflow-y: ${({ $tall }) => ($tall ? 'auto' : 'visible')};
-    // transform is mutated directly (not via a React-state style prop) on every pointermove for
-    // 1:1 tracking during an active drag — transitioning it then would lag a frame behind the
-    // finger, so the transition only applies once the drag ends and the inline transform is
-    // cleared back to the stylesheet's own value, which is when a smooth snap-back actually
-    // reads as intentional rather than laggy.
-    transition: max-height ${motion.duration.base} ${motion.easing.standard}${({ $dragging }) =>
-      $dragging ? '' : `, transform ${motion.duration.fast} ${motion.easing.standard}`};
+    // Hidden (clipped), not the settled auto/visible, while a drag is live — the inline height
+    // set directly on this element during the drag (see handleBusDockDragMove) can land at any
+    // value between peek and expanded, and without a hard clip here the rendered content (sized
+    // for whichever state it already committed to) would spill out past that edge instead of
+    // appearing to grow into the space the drag is opening up.
+    overflow-y: ${({ $dragging, $tall }) => ($dragging ? 'hidden' : $tall ? 'auto' : 'visible')};
+    // height (not max-height) is mutated directly on this element on every pointermove for 1:1
+    // tracking during an active drag — a transition would lag a frame behind the finger, so both
+    // properties' transitions are switched off for the duration and back on the instant the drag
+    // ends, which is when the inline height is cleared and settling back to this rule's own
+    // max-height value should actually animate.
+    transition: ${({ $dragging }) =>
+      $dragging ? 'none' : `max-height ${motion.duration.base} ${motion.easing.standard}`};
   `,
   // touch-action: none keeps touchmove from also scrolling the page behind it while a drag on
   // the handle is in progress.
@@ -728,12 +739,16 @@ export const S = {
   // A small centered bar at the top of the sheet — purely decorative (the sheet itself
   // doesn't drag), but it's the visual shorthand people already read as "bottom sheet" from
   // every native app, so it's cheap polish for very little markup.
+  // Visible enough to read as grabbable at a glance (var(--border) alone, used before, is barely
+  // perceptible against the sheet's own background — Toss/당근마켓-style handles lean on a
+  // clearly-visible muted gray rather than a near-invisible hairline for exactly this reason).
   BottomSheetHandle: styled.div`
     align-self: center;
     width: 36px;
     height: 4px;
     border-radius: ${radius.pill};
-    background: var(--border);
+    background: var(--text-muted);
+    opacity: 0.5;
     margin-bottom: ${spacing.xs};
   `,
   TripOptionList: styled.div`
