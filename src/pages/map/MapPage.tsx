@@ -803,11 +803,11 @@ export function MapPage() {
   // The bus sheet's merged list — one row per UGA route, plus every Athens Transit route that
   // actually reaches campus (campusRelevantAthensRouteIds — everything else is left out
   // entirely, not just sorted lower, since a route through the opposite side of Athens isn't
-  // useful here). UGA's "always shows" priority is expressed by never needing to pass that
-  // relevance filter in the first place — the sort itself is a single mixed ranking across both
-  // systems (confirmed with the user), by distance to currentUserLocation (live GPS, not the
-  // map's pan center) ascending, alphabetical as the tiebreak (and the fallback before a GPS fix
-  // exists) — whichever route is actually closest right now, UGA or Athens, sorts first.
+  // useful here). System is the primary sort key — every UGA route before any Athens Transit
+  // route (confirmed with the user: city buses belong below the UGA list, not interleaved with
+  // it by raw distance) — and within each system, distance to currentUserLocation (live GPS,
+  // not the map's pan center) ascending, alphabetical as the tiebreak (and the fallback before a
+  // GPS fix exists).
   type BusSheetRow = {
     key: string
     system: 'uga' | 'athens'
@@ -851,6 +851,7 @@ export function MapPage() {
       distanceMeters: currentUserLocation ? nearestDistanceToRouteMeters(currentUserLocation, route.segments) : null,
     })),
   ].sort((a, b) => {
+    if (a.system !== b.system) return a.system === 'uga' ? -1 : 1
     if (a.distanceMeters != null && b.distanceMeters != null) return a.distanceMeters - b.distanceMeters
     if (a.distanceMeters != null) return -1
     if (b.distanceMeters != null) return 1
@@ -876,16 +877,30 @@ export function MapPage() {
     setFocusedStopId(null)
   }
 
-  // Shown when the chip row is dragged open — operating routes first, favorited routes first
-  // within those, and the existing GPS-relevance order as the stable tiebreak within each group
-  // (Array#sort is stable, so this just re-groups busSheetRows without losing that ordering).
+  // Shown when the chip row is dragged open — UGA routes before Athens Transit routes (same
+  // system-first priority as busSheetRows; without this, Athens rows — always treated as
+  // "operating" since that system has no real running/not-running signal — would float above
+  // every currently-not-running UGA route instead of staying below the whole UGA list), then
+  // within UGA: operating routes first, favorited routes first within those, and the existing
+  // GPS-relevance order as the stable tiebreak within each group (Array#sort is stable, so this
+  // just re-groups busSheetRows without losing that ordering).
   const expandedBusRows = [...busSheetRows].sort((a, b) => {
+    if (a.system !== b.system) return a.system === 'uga' ? -1 : 1
     if (a.operating !== b.operating) return a.operating ? -1 : 1
     const aFav = isRowFavorited(a)
     const bFav = isRowFavorited(b)
     if (aFav !== bFav) return aFav ? -1 : 1
     return 0
   })
+
+  // The expanded list's section header above each row — Athens gets its own single section
+  // (not split into operating/not-operating, since that distinction isn't meaningful for a
+  // system with no real running-right-now signal) instead of merging into whichever UGA bucket
+  // its always-true `operating` flag would otherwise match.
+  function expandedSectionKey(row: BusSheetRow): 'operating' | 'notOperating' | 'athens' {
+    if (row.system === 'athens') return 'athens'
+    return row.operating ? 'operating' : 'notOperating'
+  }
 
   const selectedRouteData = selectedBusRoute ? (routes.find((route) => route.name === selectedBusRoute) ?? null) : null
   const selectedRouteBuses = selectedBusRoute ? liveBuses.filter((bus) => bus.route === selectedBusRoute) : []
@@ -3062,15 +3077,20 @@ export function MapPage() {
                 const favorited = isRowFavorited(row)
                 const systemLabel = row.system === 'uga' ? t('map.legend.bus') : t('map.legend.athensTransit')
                 const label = row.operating ? `${systemLabel} · ${row.label}` : `${systemLabel} · ${row.label} (${t('map.bus.notOperating')})`
-                // expandedBusRows is already grouped operating-first (see its own sort) — a
-                // plain "did the flag change since the previous row" check is enough to find
-                // each group's starting edge without a separate grouping pass.
-                const isSectionStart = index === 0 || expandedBusRows[index - 1].operating !== row.operating
+                // expandedBusRows is already grouped system-first then operating-first (see its
+                // own sort) — a plain "did the section key change since the previous row" check
+                // is enough to find each group's starting edge without a separate grouping pass.
+                const sectionKey = expandedSectionKey(row)
+                const isSectionStart = index === 0 || expandedSectionKey(expandedBusRows[index - 1]) !== sectionKey
                 return (
                   <Fragment key={row.key}>
                     {isSectionStart && (
                       <S.BusSectionTitle $first={index === 0}>
-                        {row.operating ? t('map.bus.operatingSectionTitle') : t('map.bus.notOperatingSectionTitle')}
+                        {sectionKey === 'operating'
+                          ? t('map.bus.operatingSectionTitle')
+                          : sectionKey === 'notOperating'
+                            ? t('map.bus.notOperatingSectionTitle')
+                            : t('map.legend.athensTransit')}
                       </S.BusSectionTitle>
                     )}
                     <S.BusListRow>
