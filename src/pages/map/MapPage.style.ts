@@ -1,6 +1,6 @@
 import styled from '@emotion/styled'
 import { keyframes } from '@emotion/react'
-import { brand, category } from '../../design-system/colors'
+import { brand, category, state } from '../../design-system/colors'
 import { radius } from '../../design-system/radius'
 import { shadow } from '../../design-system/shadow'
 import { spacing } from '../../design-system/spacing'
@@ -343,7 +343,7 @@ export const S = {
     position: fixed;
     inset: 0;
     z-index: ${zIndex.drawer};
-    background: rgba(0, 0, 0, 0.4);
+    background: ${state.scrim};
     animation: ${fadeIn} ${motion.duration.base} ${motion.easing.standard};
   `,
   Drawer: styled.div`

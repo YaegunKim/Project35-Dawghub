@@ -1,39 +1,16 @@
 import styled from '@emotion/styled'
-import { Card, CardLink } from '../../design-system/Card/Card'
+import { CardLink } from '../../design-system/Card/Card'
 import { state, brand, surface } from '../../design-system/colors'
 import { radius } from '../../design-system/radius'
 import { shadow } from '../../design-system/shadow'
 import { spacing } from '../../design-system/spacing'
 import { motion } from '../../design-system/motion'
+import { TitleRow, TitleIconBadge, SkeletonCard } from './BoardHeader.style'
 
 export const S = {
-  TitleRow: styled.div`
-    display: flex;
-    align-items: center;
-    gap: ${spacing.sm};
-
-    h1 {
-      margin: 0;
-    }
-  `,
-  TitleIconBadge: styled.span<{ $color: string }>`
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    border-radius: ${radius.md};
-    background: ${({ $color }) => `${$color}1F`};
-    color: ${({ $color }) => $color};
-    font-size: 15px;
-  `,
-  SkeletonCard: styled(Card)`
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    box-shadow: ${shadow.card};
-  `,
+  TitleRow,
+  TitleIconBadge,
+  SkeletonCard,
   Form: styled.form<{ $color: string }>`
     display: flex;
     flex-direction: column;

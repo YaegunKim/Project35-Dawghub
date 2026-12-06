@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { Authenticator } from '@aws-amplify/ui-react'
 import { AppShell } from './AppShell/AppShell'
 import { Skeleton } from '../design-system/Skeleton/Skeleton'
+import { S } from './App.style'
 
 const CommunityPage = lazy(() => import('../pages/community/CommunityPage').then((m) => ({ default: m.CommunityPage })))
 const BoardPage = lazy(() => import('../pages/community/BoardPage').then((m) => ({ default: m.BoardPage })))
@@ -34,9 +35,9 @@ const isE2E = import.meta.env.VITE_E2E === 'true'
 
 function RouteFallback() {
   return (
-    <div style={{ padding: 32 }}>
+    <S.RouteFallback>
       <Skeleton height="24px" width="60%" />
-    </div>
+    </S.RouteFallback>
   )
 }
 

@@ -56,7 +56,7 @@ export const S = {
     position: fixed;
     inset: 0;
     z-index: ${zIndex.drawer};
-    background: rgba(0, 0, 0, 0.4);
+    background: ${state.scrim};
     animation: ${fadeIn} ${motion.duration.base} ${motion.easing.standard};
   `,
   Drawer: styled.div`

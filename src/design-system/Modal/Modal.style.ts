@@ -1,5 +1,6 @@
 import styled from '@emotion/styled'
 import { keyframes } from '@emotion/react'
+import { state } from '../colors'
 import { motion } from '../motion'
 import { radius } from '../radius'
 import { shadow } from '../shadow'
@@ -30,7 +31,7 @@ export const S = {
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(0, 0, 0, 0.5);
+    background: ${state.scrim};
     animation: ${fadeIn} ${motion.duration.fast} ${motion.easing.standard};
   `,
   Panel: styled.div<{ $maxWidth: string; $maxWidthTablet?: string; $maxHeight: string }>`

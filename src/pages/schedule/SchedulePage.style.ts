@@ -164,7 +164,7 @@ export const S = {
 
     @media (min-width: 480px) {
       gap: 2px;
-      border-radius: 8px;
+      border-radius: ${radius.sm};
       padding: 5px 8px;
       font-size: 11px;
       line-height: 1.35;
@@ -236,7 +236,7 @@ export const S = {
     display: inline-flex;
     align-self: flex-start;
     padding: 3px 10px;
-    border-radius: 999px;
+    border-radius: ${radius.pill};
     font-size: 12px;
     font-weight: 700;
     background: ${({ $color }) => `${$color}26`};
@@ -253,7 +253,7 @@ export const S = {
     justify-content: space-between;
     gap: 8px;
     padding: 6px 10px;
-    border-radius: 8px;
+    border-radius: ${radius.sm};
     background: var(--bg);
     font-size: 12px;
     line-height: 1.2;
@@ -294,7 +294,7 @@ export const S = {
     min-width: 18px;
     height: 18px;
     padding: 0 3px;
-    border-radius: 999px;
+    border-radius: ${radius.pill};
     background: var(--border);
     color: var(--text-muted);
     font-size: 10px;
@@ -306,7 +306,7 @@ export const S = {
     align-items: center;
     margin-left: auto;
     padding: 1px 6px;
-    border-radius: 999px;
+    border-radius: ${radius.pill};
     background: var(--border);
     color: var(--text-muted);
     font-size: 10px;
@@ -320,7 +320,7 @@ export const S = {
     min-width: 36px;
     height: 28px;
     padding: 0 8px;
-    border-radius: 999px;
+    border-radius: ${radius.pill};
     background: ${({ $color }) => $color};
     color: ${brand.white};
     font-size: 13px;
@@ -334,7 +334,7 @@ export const S = {
     min-width: 26px;
     height: 18px;
     padding: 0 5px;
-    border-radius: 999px;
+    border-radius: ${radius.pill};
     background: ${({ $color }) => $color};
     color: ${brand.white};
     font-size: 10px;
@@ -543,7 +543,7 @@ export const S = {
     width: 100%;
     min-width: 0;
     padding: 8px 10px;
-    border-radius: 12px;
+    border-radius: ${radius.md};
     border: 2px solid ${({ $selected }) => ($selected ? 'var(--accent)' : 'var(--border)')};
     background: ${({ $selected }) => ($selected ? 'var(--bg-elevated)' : 'var(--bg)')};
     color: var(--text);
@@ -595,7 +595,7 @@ export const S = {
     flex-direction: column;
     gap: 8px;
     padding: 8px;
-    border-radius: 12px;
+    border-radius: ${radius.md};
     border: 1px solid var(--border);
     background: var(--bg-elevated);
     box-shadow: ${shadow.card};
@@ -606,7 +606,7 @@ export const S = {
     gap: 8px;
     padding: 10px 14px;
     border: none;
-    border-radius: 8px;
+    border-radius: ${radius.sm};
     background: transparent;
     color: var(--text);
     font-size: 14px;

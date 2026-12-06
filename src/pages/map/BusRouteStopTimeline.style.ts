@@ -2,6 +2,7 @@ import styled from '@emotion/styled'
 import { brand } from '../../design-system/colors'
 import { radius } from '../../design-system/radius'
 import { spacing } from '../../design-system/spacing'
+import { zIndex } from '../../design-system/zIndex'
 
 export const S = {
   Wrap: styled.div`
@@ -35,7 +36,7 @@ export const S = {
   `,
   StopDot: styled.span`
     position: relative;
-    z-index: 1;
+    z-index: ${zIndex.raised};
     flex-shrink: 0;
     width: 8px;
     height: 8px;
@@ -65,7 +66,7 @@ export const S = {
   BusMarker: styled.div<{ $color: string }>`
     position: absolute;
     left: 0;
-    z-index: 2;
+    z-index: ${zIndex.raised + 1};
     display: flex;
     align-items: center;
     justify-content: center;

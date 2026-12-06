@@ -28,6 +28,11 @@ export const state = {
   dangerContrast: brand.white, // text/icon color on top of a solid `danger` background
   success: '#16a34a',
   successSoft: 'rgba(22, 163, 74, 0.1)',
+  warning: '#d97706',
+  // Full-screen backdrop behind a modal/drawer — was independently redefined as slightly
+  // different rgba(0,0,0,...) literals in three places (Modal, FriendsDrawer, the Map layer
+  // drawer); one token here so they stay visually identical and only need changing once.
+  scrim: 'rgba(0, 0, 0, 0.4)',
 } as const
 
 // Semantic category colors used across map markers, schedule blocks, etc.
