@@ -2555,40 +2555,52 @@ export function MapPage() {
 
   function handleBusDockDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
     const startY = busDockDragStartY.current
+    const baseHeight = busDockDragBaseHeightPx.current
     busDockDragStartY.current = null
     busDockDragBaseHeightPx.current = null
     const velocity = busDockDragVelocity.current
     busDockDragVelocity.current = 0
     setBusDockDragging(false)
     if (busSheetRef.current) busSheetRef.current.style.height = ''
-    if (startY == null) return
+    if (startY == null || baseHeight == null) return
 
     const inDetail = selectedBusRoute != null || selectedAthensRoute != null
     const draggedUp = startY - event.clientY
     const flickedUp = velocity > BUS_DOCK_FLICK_VELOCITY_PX_MS
     const flickedDown = velocity < -BUS_DOCK_FLICK_VELOCITY_PX_MS
 
+    // Barely any movement (and no flick) is a plain tap, not a drag. Non-detail: toggle the
+    // current state (handle-tap convenience). Detail: no-op — a route's detail view has no
+    // "expanded" flag of its own to flip, and a tap shouldn't dismiss it.
+    if (Math.abs(draggedUp) < BUS_DOCK_DRAG_THRESHOLD_PX && !flickedUp && !flickedDown) {
+      if (!inDetail) setBusDockExpanded((prev) => !prev)
+      return
+    }
+
+    // Past the tap threshold, the decision is "which of the two states is this drag actually
+    // closer to" (the live height at release vs. the midpoint between peek and expanded) rather
+    // than a small fixed distance — a small fixed threshold meant almost any real drag committed
+    // immediately in whichever direction it started, with no "I changed my mind, let go without
+    // really committing" zone. That was especially costly for detail, where even a short,
+    // accidental downward drag threw away the whole route view ("바텀시트 닫으면 선택한 버스
+    // 목록도 초기화되고") — dismissing it now takes either a real flick or dragging more than
+    // halfway back towards the peek height, the same bar a real bottom sheet would require
+    // before treating a drag as a deliberate dismiss instead of an in-place resize attempt.
+    const expandedPx = busDockExpandedHeightPx()
+    const liveHeight = Math.max(BUS_DOCK_PEEK_PX, Math.min(expandedPx, baseHeight + draggedUp))
+    const pastMidpoint = liveHeight > (BUS_DOCK_PEEK_PX + expandedPx) / 2
+
     if (inDetail) {
       // A route's detail view is always at the expanded height — dragging it down far enough
       // (or flicking down) dismisses back to the chip row, same destination the back button
       // goes to, rather than just toggling a hidden "expanded" flag that detail doesn't render.
-      if (flickedDown || (!flickedUp && draggedUp < -BUS_DOCK_DRAG_THRESHOLD_PX)) {
+      if (flickedDown || (!flickedUp && !pastMidpoint)) {
         clearBusSelection()
       }
       return
     }
 
-    // Barely any movement (and no flick) is a plain tap, not a drag — toggle the current state.
-    // Past that, busDockExpanded has already been kept correct continuously by the move handler
-    // above (re-evaluated on every pointermove, not just past a one-time latch), so there's
-    // nothing left to decide here beyond the flick override.
-    if (Math.abs(draggedUp) < BUS_DOCK_DRAG_THRESHOLD_PX && !flickedUp && !flickedDown) {
-      setBusDockExpanded((prev) => !prev)
-      return
-    }
-    if (flickedUp || flickedDown) {
-      setBusDockExpanded(flickedUp)
-    }
+    setBusDockExpanded(flickedUp || flickedDown ? flickedUp : pastMidpoint)
   }
 
   function closeDirectionsPanel() {
