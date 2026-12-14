@@ -27,6 +27,13 @@ const slideUp = keyframes`
   to { transform: translateY(0); }
 `
 
+// A bouncier "ease-out-back" curve (slight overshoot past the target, then settles back) used
+// only for the bus dock's own open/close snap — motion.easing.standard (Material's flat,
+// no-overshoot ease) is the right choice for modals/drawers elsewhere in the app, but on a
+// drag-driven bottom sheet it reads as stiff/mechanical by comparison ("야들야들하게" feedback —
+// wanting the settle to feel soft/springy, not a rigid stop).
+const sheetSnapEasing = 'cubic-bezier(0.34, 1.56, 0.64, 1)'
+
 export const S = {
   Root: styled.div`
     position: relative;
@@ -122,18 +129,25 @@ export const S = {
     // tracking during an active drag — a transition would lag a frame behind the finger, so both
     // properties' transitions are switched off for the duration and back on the instant the drag
     // ends, which is when the inline height is cleared and settling back to this rule's own
-    // max-height value should actually animate.
-    transition: ${({ $dragging }) =>
-      $dragging ? 'none' : `max-height ${motion.duration.base} ${motion.easing.standard}`};
+    // max-height value should actually animate — with a slight spring overshoot (sheetSnapEasing),
+    // not the flat standard ease, and a touch longer than the app's usual "base" duration so the
+    // overshoot has room to actually read instead of being over before it's noticeable.
+    transition: ${({ $dragging }) => ($dragging ? 'none' : `max-height ${motion.duration.slow} ${sheetSnapEasing}`)};
   `,
   // touch-action: none keeps touchmove from also scrolling the page behind it while a drag on
-  // the handle is in progress.
+  // the handle is in progress. The visual handle bar itself is a thin 4px pill, but the row's own
+  // touch target was only ~16px tall (4px padding each side, the absolutely-positioned settings
+  // button doesn't add to its flex height) — well under any real touch-target guideline, and a
+  // very plausible reason the drag kept reading as "unresponsive"/"uncomfortable" across several
+  // rounds of fixing the gesture's own physics: a lot of real taps/drags were simply landing
+  // outside the actual hit area. Padding alone (not changing the handle bar's own visual size)
+  // brings the real hit area close to the ~40-44px a thumb can reliably land on.
   BusDockHandleRow: styled.div`
     position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 4px 0;
+    padding: 14px 0;
     cursor: grab;
     touch-action: none;
     user-select: none;

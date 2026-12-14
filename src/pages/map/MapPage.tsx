@@ -2516,9 +2516,23 @@ export function MapPage() {
   // fall back to "whichever content is already committed", which can be wrong for a flick that
   // reverses direction right at the end.
   const BUS_DOCK_FLICK_VELOCITY_PX_MS = 0.5
+  // Fraction of any movement past the peek/expanded bounds that's still let through, diminishing
+  // the further past the bound you go — a plain Math.max/min hard-clamps the height the instant
+  // you reach either end, which stops the drag dead like hitting a wall. Letting it keep moving a
+  // little, with resistance, is what makes the gesture feel soft/springy instead of rigid
+  // ("아직도 바텀시트 드래그가 너무 불편해... 야들야들하게" feedback) — paired with
+  // sheetSnapEasing's overshoot-then-settle animation in MapPage.style.ts for the release side of
+  // the same feel.
+  const BUS_DOCK_RUBBER_BAND_RESISTANCE = 0.35
 
   function busDockExpandedHeightPx() {
     return window.innerHeight * BUS_DOCK_EXPANDED_VH_FRACTION
+  }
+
+  function applyBusDockRubberBand(rawHeight: number, min: number, max: number) {
+    if (rawHeight < min) return min - (min - rawHeight) * BUS_DOCK_RUBBER_BAND_RESISTANCE
+    if (rawHeight > max) return max + (rawHeight - max) * BUS_DOCK_RUBBER_BAND_RESISTANCE
+    return rawHeight
   }
 
   function handleBusDockDragStart(event: ReactPointerEvent<HTMLDivElement>) {
@@ -2537,7 +2551,7 @@ export function MapPage() {
 
     const draggedUp = startY - event.clientY
     const expandedPx = busDockExpandedHeightPx()
-    const liveHeight = Math.max(BUS_DOCK_PEEK_PX, Math.min(expandedPx, baseHeight + draggedUp))
+    const liveHeight = applyBusDockRubberBand(baseHeight + draggedUp, BUS_DOCK_PEEK_PX, expandedPx)
     busSheetRef.current.style.height = `${liveHeight}px`
 
     if (selectedBusRoute == null && selectedAthensRoute == null && Math.abs(draggedUp) > BUS_DOCK_COMMIT_PX) {
@@ -2587,7 +2601,7 @@ export function MapPage() {
     // halfway back towards the peek height, the same bar a real bottom sheet would require
     // before treating a drag as a deliberate dismiss instead of an in-place resize attempt.
     const expandedPx = busDockExpandedHeightPx()
-    const liveHeight = Math.max(BUS_DOCK_PEEK_PX, Math.min(expandedPx, baseHeight + draggedUp))
+    const liveHeight = applyBusDockRubberBand(baseHeight + draggedUp, BUS_DOCK_PEEK_PX, expandedPx)
     const pastMidpoint = liveHeight > (BUS_DOCK_PEEK_PX + expandedPx) / 2
 
     if (inDetail) {
