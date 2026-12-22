@@ -52,6 +52,7 @@ import {
   MAP_LIBRARY_FAVORITES_KEY,
   useBusLayerPrefs,
 } from '../../lib/mapLayerPrefs'
+import { pathLengths, pointAlongPath, routePathBetween } from '../../lib/busPath'
 import { computeStopArrivals, fetchUgaBuses, fetchUgaRoutesAndStops, type PassioBus, type PassioRoute } from '../../lib/passio'
 import { formatClockTime, formatMinuteOfDay } from '../../lib/busStats'
 import { CONFIDENT_CYCLES_FOR_WINDOW, fetchRouteScheduleStats } from '../../lib/busScheduleStats'
@@ -135,11 +136,10 @@ const RIPPLE_DURATION_MS = 2900
 const MIN_ICON_SCALE = 0.6
 const MAX_ICON_SCALE = 1.6
 const BUS_POLL_INTERVAL_MS = 8000
-const BUS_ANIMATION_MS = 6000
 // Background tabs get their setInterval throttled by the browser, so the gap since the last
 // poll can end up far longer than BUS_POLL_INTERVAL_MS once the tab is foregrounded again —
 // animating a marker across however far the bus actually moved in that gap over the usual
-// BUS_ANIMATION_MS would look like it's racing across campus. Past this gap, snap instead.
+// BUS_POLL_INTERVAL_MS would look like it's racing across campus. Past this gap, snap instead.
 const BUS_STALE_JUMP_THRESHOLD_MS = BUS_POLL_INTERVAL_MS * 2
 
 // A stable empty-array fallback for athensRoutesQuery.data?.routes — `?? []` alone would
@@ -400,23 +400,35 @@ function legTotals(leg: TripLeg): { distanceMeters: number; durationSeconds: num
     : { distanceMeters: leg.distanceMeters, durationSeconds: leg.durationSeconds + leg.waitSeconds }
 }
 
+// The animation currently driving each bus marker — a new fix cancels the previous one so two
+// animations never fight over the same marker when a poll lands before the last one finished.
+const markerAnimation = new WeakMap<L.Marker, number>()
+
+// Moves the marker to `target` at constant speed over `durationMs`, along the route's own trace
+// when one plausibly carries the bus there (routePathBetween), else along the straight chord.
+// Linear rather than eased, and as long as the poll interval, so each leg runs straight into the
+// next without the stop-and-go an eased animation shorter than the interval had.
 function animateMarkerTo(
   marker: L.Marker,
   target: L.LatLng,
   durationMs: number,
   isCancelled: () => boolean,
+  segments?: [number, number][][],
 ) {
   const start = marker.getLatLng()
+  const path = (segments && routePathBetween(segments, start, target)) ?? [
+    [start.lat, start.lng],
+    [target.lat, target.lng],
+  ]
+  const lengths = pathLengths(path)
   const startTime = performance.now()
+  const token = (markerAnimation.get(marker) ?? 0) + 1
+  markerAnimation.set(marker, token)
 
   function step(now: number) {
-    if (isCancelled()) return
+    if (isCancelled() || markerAnimation.get(marker) !== token) return
     const t = Math.min((now - startTime) / durationMs, 1)
-    const eased = 1 - (1 - t) * (1 - t)
-    marker.setLatLng([
-      start.lat + (target.lat - start.lat) * eased,
-      start.lng + (target.lng - start.lng) * eased,
-    ])
+    marker.setLatLng(pointAlongPath(path, lengths, t))
     if (t < 1) requestAnimationFrame(step)
   }
 
@@ -1541,7 +1553,7 @@ export function MapPage() {
             existing.setIcon(busHeadingIcon(color, bus.bearing))
             existing.setPopupContent(routeLabel)
             if (shouldAnimate) {
-              animateMarkerTo(existing, target, BUS_ANIMATION_MS, () => cancelled)
+              animateMarkerTo(existing, target, BUS_POLL_INTERVAL_MS, () => cancelled, route?.segments)
             } else {
               existing.setLatLng(target)
             }
@@ -2239,6 +2251,9 @@ export function MapPage() {
         // Campus building/class layers are a nice-to-have — ignore transient failures.
       })
 
+    // Route traces by name, so a live bus marker can animate along its own route's roads.
+    const ugaRouteSegmentsByName = new Map<string, [number, number][][]>()
+
     queryClient
       .fetchQuery({
         queryKey: ['ugaRoutesAndStops'],
@@ -2249,6 +2264,7 @@ export function MapPage() {
         if (cancelled) return
 
         routes.forEach((route) => {
+          ugaRouteSegmentsByName.set(route.name, route.segments)
           const polylines = route.segments.map((segment) =>
             L.polyline(segment, {
               color: route.color,
@@ -2307,7 +2323,13 @@ export function MapPage() {
             existing.setIcon(busHeadingIcon(bus.color, bus.course))
             existing.setPopupContent(bus.route || 'DawgHub Bus')
             if (shouldAnimate) {
-              animateMarkerTo(existing, target, BUS_ANIMATION_MS, () => cancelled)
+              animateMarkerTo(
+                existing,
+                target,
+                BUS_POLL_INTERVAL_MS,
+                () => cancelled,
+                ugaRouteSegmentsByName.get(bus.route),
+              )
             } else {
               existing.setLatLng(target)
             }
