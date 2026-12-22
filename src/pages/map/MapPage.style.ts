@@ -99,15 +99,18 @@ export const S = {
     right: 0;
     bottom: 0;
     z-index: ${zIndex.overlay + 50};
-    // A concrete settled ceiling (not "none") so the max-height transition below actually has two
-    // real values to interpolate between — "none" doesn't reliably animate across browsers. Tall
-    // enough that it never clips the one-line chip row itself. While a drag is live this is
+    // Tall enough that it never clips the one-line chip row itself. While a drag is live this is
     // raised to a generous constant instead (80vh, comfortably above the real expanded height) so
     // it never conflicts with the exact inline height handleBusDockDragMove sets on every
     // pointermove for 1:1 finger tracking — height and max-height both apply simultaneously, and
     // max-height wins when they conflict, so leaving this at the settled 110px/42vh during a drag
     // would have silently clamped the live height back down regardless of what the drag math
-    // computed, undoing the whole point of tracking the finger.
+    // computed, undoing the whole point of tracking the finger. Never itself transitioned (see
+    // the height transition below for why) — an earlier version transitioned this property
+    // instead of height, which meant the transition animated from whatever value was in effect
+    // *during* the drag (80vh — a number with no real meaning, just large enough to never clamp
+    // the live inline height) to the real settled ceiling, visibly ballooning the box out to ~80%
+    // of the viewport before correcting back down — a real glitch, not just a missing-spring issue.
     max-height: ${({ $dragging, $tall }) => ($dragging ? '80vh' : $tall ? '42vh' : '110px')};
     display: flex;
     flex-direction: column;
@@ -126,13 +129,14 @@ export const S = {
     // appearing to grow into the space the drag is opening up.
     overflow-y: ${({ $dragging, $tall }) => ($dragging ? 'hidden' : $tall ? 'auto' : 'visible')};
     // height (not max-height) is mutated directly on this element on every pointermove for 1:1
-    // tracking during an active drag — a transition would lag a frame behind the finger, so both
-    // properties' transitions are switched off for the duration and back on the instant the drag
-    // ends, which is when the inline height is cleared and settling back to this rule's own
-    // max-height value should actually animate — with a slight spring overshoot (sheetSnapEasing),
-    // not the flat standard ease, and a touch longer than the app's usual "base" duration so the
-    // overshoot has room to actually read instead of being over before it's noticeable.
-    transition: ${({ $dragging }) => ($dragging ? 'none' : `max-height ${motion.duration.slow} ${sheetSnapEasing}`)};
+    // tracking during an active drag — a transition would lag a frame behind the finger, so it's
+    // switched off for the duration. On release, settleBusDock (MapPage.tsx) measures the box's
+    // true natural height under the now-committed content/ceiling and transitions height
+    // directly from where the drag left off to that real target — see its own comment for why
+    // that measure-then-transition dance is needed instead of just letting max-height itself
+    // animate. Spring overshoot (sheetSnapEasing) over the app's "slow" duration (not "base") so
+    // it has room to actually read instead of being over before it's noticeable.
+    transition: ${({ $dragging }) => ($dragging ? 'none' : `height ${motion.duration.slow} ${sheetSnapEasing}`)};
   `,
   // touch-action: none keeps touchmove from also scrolling the page behind it while a drag on
   // the handle is in progress. The visual handle bar itself is a thin 4px pill, but the row's own

@@ -2521,7 +2521,13 @@ export function MapPage() {
   // read as unresponsive for the first chunk of movement. height forces the box to exactly that
   // size regardless of its content, which is why the content swap below (commit) has to happen
   // almost immediately — otherwise a growing box would just reveal blank space under whichever
-  // content it started with instead of being filled by it.
+  // content it started with instead of being filled by it. This is a CEILING in the CSS (the
+  // collapsed chip row's real content is usually shorter, ~96px), not the box's actual resting
+  // height — using it directly as the drag's lower bound meant a drag (or even a plain tap, once
+  // the handle's hit area was big enough to reliably register pointermove at all) starting from
+  // the real ~96px would read as "already past the bound", triggering rubber-band resistance that
+  // yanked the box up toward 110px on touch alone — a visible, unintended jump on a mere click
+  // ("손잡이를 클릭만 해도 바텀시트가 점프하는게 있네"). See peekFloorPx below for the fix.
   const BUS_DOCK_PEEK_PX = 110
   const BUS_DOCK_EXPANDED_VH_FRACTION = 0.42
   // Past this much vertical movement (either direction), the dock commits to showing that
@@ -2552,6 +2558,48 @@ export function MapPage() {
     return window.innerHeight * BUS_DOCK_EXPANDED_VH_FRACTION
   }
 
+  // Must match MapPage.style.ts's own BusDock settle transition duration (motion.duration.slow) —
+  // this is when the explicit inline height set by settleBusDock below gets released back to
+  // flexible max-height-based sizing.
+  const BUS_DOCK_SETTLE_DURATION_MS = 320
+
+  // Runs once per release, after the final state (busDockExpanded/clearBusSelection/
+  // busDockDragging) has already committed to the DOM via flushSync. Transitioning max-height
+  // itself (the earlier approach) meant the transition animated from whatever max-height value
+  // was in effect *during* the drag (80vh, a value with no real meaning — just large enough to
+  // never clamp the live inline height) to the real settled ceiling, so the box visibly ballooned
+  // out to ~80% of the viewport before correcting back down to the actual target — a real, glaring
+  // glitch, not just a cosmetic "lacks spring" issue. This instead measures the box's true natural
+  // height under the now-committed content/ceiling (briefly clearing the inline height to read it,
+  // then restoring it with no visible effect since nothing paints between those two synchronous
+  // writes) and transitions the `height` property directly from where the drag left off to that
+  // real target — a property whose start and end values are both fully known, so there's no
+  // phantom intermediate value for the animation to pass through.
+  function settleBusDock() {
+    const el = busSheetRef.current
+    if (!el) return
+    const fromHeightPx = el.getBoundingClientRect().height
+    el.style.height = ''
+    const targetHeightPx = el.getBoundingClientRect().height
+    el.style.height = `${fromHeightPx}px`
+    // Forces the browser to acknowledge fromHeightPx as the element's current style before the
+    // next line changes it again — without this, the two synchronous writes to `height` could be
+    // coalesced into just the final value, with nothing left for the transition to animate from.
+    void el.offsetHeight
+    el.style.height = `${targetHeightPx}px`
+    window.setTimeout(() => {
+      if (busSheetRef.current === el) el.style.height = ''
+    }, BUS_DOCK_SETTLE_DURATION_MS)
+  }
+
+  // The real lower bound for a given drag — whichever is smaller, the nominal constant or the
+  // box's own actual height where this drag started. A drag starting from the real (shorter)
+  // collapsed content never reads as "already past the floor" this way; a drag starting from the
+  // expanded state still floors out at the nominal peek height like before.
+  function busDockPeekFloorPx(baseHeight: number) {
+    return Math.min(BUS_DOCK_PEEK_PX, baseHeight)
+  }
+
   function applyBusDockRubberBand(rawHeight: number, min: number, max: number) {
     if (rawHeight < min) return min - (min - rawHeight) * BUS_DOCK_RUBBER_BAND_RESISTANCE
     if (rawHeight > max) return max + (rawHeight - max) * BUS_DOCK_RUBBER_BAND_RESISTANCE
@@ -2574,7 +2622,7 @@ export function MapPage() {
 
     const draggedUp = startY - event.clientY
     const expandedPx = busDockExpandedHeightPx()
-    const liveHeight = applyBusDockRubberBand(baseHeight + draggedUp, BUS_DOCK_PEEK_PX, expandedPx)
+    const liveHeight = applyBusDockRubberBand(baseHeight + draggedUp, busDockPeekFloorPx(baseHeight), expandedPx)
     busSheetRef.current.style.height = `${liveHeight}px`
 
     if (selectedBusRoute == null && selectedAthensRoute == null && Math.abs(draggedUp) > BUS_DOCK_COMMIT_PX) {
@@ -2600,7 +2648,7 @@ export function MapPage() {
 
     if (startY == null || baseHeight == null) {
       flushSync(() => setBusDockDragging(false))
-      if (busSheetRef.current) busSheetRef.current.style.height = ''
+      settleBusDock()
       return
     }
 
@@ -2628,8 +2676,9 @@ export function MapPage() {
       // halfway back towards the peek height, the same bar a real bottom sheet would require
       // before treating a drag as a deliberate dismiss instead of an in-place resize attempt.
       const expandedPx = busDockExpandedHeightPx()
-      const liveHeight = applyBusDockRubberBand(baseHeight + draggedUp, BUS_DOCK_PEEK_PX, expandedPx)
-      const pastMidpoint = liveHeight > (BUS_DOCK_PEEK_PX + expandedPx) / 2
+      const peekFloorPx = busDockPeekFloorPx(baseHeight)
+      const liveHeight = applyBusDockRubberBand(baseHeight + draggedUp, peekFloorPx, expandedPx)
+      const pastMidpoint = liveHeight > (peekFloorPx + expandedPx) / 2
       if (inDetail) {
         // A route's detail view is always at the expanded height — dragging it down far enough
         // (or flicking down) dismisses back to the chip row, same destination the back button
@@ -2641,20 +2690,15 @@ export function MapPage() {
     }
 
     // busDockDragging=false has to land in the SAME commit as whatever actually changes the
-    // dock's target height (busDockExpanded, or clearBusSelection's detail-exit) — and the inline
-    // height handleBusDockDragMove was setting must only be cleared *after* that commit, via
-    // flushSync rather than React's normal (batched, next-tick) update. Clearing it first — the
-    // naive order — removes the forcing value while the DOM still has the drag-time 80vh ceiling
-    // and no transition (busDockDragging hasn't flipped in the DOM yet), so the box instantly
-    // snaps to its natural content height with no animation, then jumps again a frame later once
-    // the real state actually lands — two separate motions close together reading as a glitch
-    // ("당길 때 글리치 효과가있는듯") rather than one smooth settle.
+    // dock's target height (busDockExpanded, or clearBusSelection's detail-exit), via flushSync
+    // rather than React's normal (batched, next-tick) update — settleBusDock below needs the DOM
+    // to already reflect the final content/ceiling before it measures anything.
     flushSync(() => {
       setBusDockDragging(false)
       if (dismissDetail) clearBusSelection()
       if (nextExpanded != null) setBusDockExpanded(nextExpanded)
     })
-    if (busSheetRef.current) busSheetRef.current.style.height = ''
+    settleBusDock()
   }
 
   function closeDirectionsPanel() {
