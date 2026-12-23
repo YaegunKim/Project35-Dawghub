@@ -371,6 +371,12 @@
       "categoryHousing": "Residence hall",
       "categoryAcademic": "Academic building",
       "categoryOther": "Campus building"
+    },
+    "view3d": {
+      "show3d": "Show 3D view",
+      "show2d": "Show 2D map",
+      "nextStop": "Next stop: {{stop}}",
+      "noNextStop": "Location along the route unknown"
     }
   },
   "friends": {

@@ -371,6 +371,12 @@
       "categoryHousing": "기숙사",
       "categoryAcademic": "강의동",
       "categoryOther": "캠퍼스 건물"
+    },
+    "view3d": {
+      "show3d": "3D로 보기",
+      "show2d": "2D 지도로 보기",
+      "nextStop": "다음 정류장: {{stop}}",
+      "noNextStop": "노선상 위치를 알 수 없음"
     }
   },
   "friends": {

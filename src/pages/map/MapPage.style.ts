@@ -43,6 +43,9 @@ export const S = {
   MapContainer: styled.div`
     position: absolute;
     inset: 0;
+    /* its own stacking context, so Leaflet's panes (z-index 400–700) stay inside it and the 3D
+       view (MapView3D, zIndex.raised) can cover the whole map */
+    z-index: 0;
   `,
   // Positioning-only wrapper — the button's own visuals come from IconButton size="lg".
   LayersButtonSlot: styled.div`
@@ -576,6 +579,12 @@ export const S = {
   SearchButtonSlot: styled.div`
     position: absolute;
     top: calc(${spacing.base} + 44px + ${spacing.sm} + 44px + ${spacing.sm});
+    right: ${spacing.base};
+    z-index: ${zIndex.overlay};
+  `,
+  ViewModeButtonSlot: styled.div`
+    position: absolute;
+    top: calc(${spacing.base} + (44px + ${spacing.sm}) * 3);
     right: ${spacing.base};
     z-index: ${zIndex.overlay};
   `,

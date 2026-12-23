@@ -53,6 +53,10 @@ export const category = {
   directionsOrigin: '#16a34a',
   directionsDestination: '#dc2626',
   search: '#db2777',
+  // 3D map view (MapView3D): the parts of an extruded bus that aren't its route colour, and the
+  // opaque building extrusions buses pass behind
+  bus3d: { glass: '#1f2a33', roof: '#f1f1ec' },
+  building3d: '#d9d6d0',
   // Each Community board gets its own accent color (like Everytime/Karrot's per-section
   // color identity) so the board list and each board's own chrome read as visually
   // distinct areas of the app, not one undifferentiated gray forum shell.

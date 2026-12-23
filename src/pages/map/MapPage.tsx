@@ -1,4 +1,15 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -29,7 +40,9 @@ import {
   faGear,
   faGraduationCap,
   faHouse,
+  faCube,
   faLayerGroup,
+  faMap,
   faLocationCrosshairs,
   faMagnifyingGlass,
   faMapPin,
@@ -100,6 +113,12 @@ import { fetchMapPreference, updateMapPreference } from '../../lib/mapPreference
 import { client } from '../../lib/amplifyClient'
 import { queryClient } from '../../lib/queryClient'
 import { CLASS_ENTRIES_KEY } from '../../lib/queryKeys'
+import { BASEMAP_STYLE_URL, hideBasemapBusStops } from './basemap'
+import type { MapViewState } from './MapView3D'
+
+// Code-split: MapLibre's own map (beyond the basemap the 2D map already loads) is only needed
+// once someone switches to 3D.
+const MapView3D = lazy(() => import('./MapView3D').then((m) => ({ default: m.MapView3D })))
 import i18n from '../../i18n'
 import { bindReactPopup } from './reactPopup'
 import { BuildingAutocomplete } from './BuildingAutocomplete'
@@ -546,6 +565,20 @@ export function MapPage() {
   const diningPrefs = useFavorites(MAP_DINING_FAVORITES_KEY)
   const gymPrefs = useFavorites(MAP_GYM_FAVORITES_KEY)
   const busPrefs = useBusLayerPrefs()
+  // 2D (the Leaflet map, every feature) or 3D (MapView3D: tilted, extruded buildings and buses).
+  // The Leaflet map stays mounted under the 3D view, and the two hand their center/zoom over.
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
+  const [view3dStart, setView3dStart] = useState<MapViewState | null>(null)
+  const view3dRef = useRef<MapViewState | null>(null)
+  // The 2D bus layer's prefs rule (prefsShowRoute in the map effect), for the 3D view's routes.
+  const showRouteIn3d = useCallback(
+    (name: string, running: Set<string>) =>
+      !busPrefs.hideAll &&
+      busPrefs.favoriteRoutes.includes(name) &&
+      !busPrefs.disabledRoutes.includes(name) &&
+      (!busPrefs.operatingOnly || running.has(name)),
+    [busPrefs.hideAll, busPrefs.favoriteRoutes, busPrefs.disabledRoutes, busPrefs.operatingOnly],
+  )
   const athensTransitPrefs = useFavorites(MAP_ATHENS_TRANSIT_FAVORITES_KEY)
   const [athensRouteNames, setAthensRouteNames] = useState<string[]>([])
 
@@ -993,33 +1026,9 @@ export function MapPage() {
     // Vector basemap (OpenFreeMap's "liberty" style, free/keyless) instead of a raster tile
     // provider — lets us selectively show/hide individual style layers (footpaths, roads,
     // building/POI labels) client-side, which a pre-rendered raster image can't do.
-    const basemapLayer = L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty' }).addTo(map)
-    // Hide the basemap's own bus-stop icons+labels now that our own stop markers
-    // (stopMarkerIcon) cover the same spot with a live-arrivals popup the basemap's static
-    // label can't offer. Two separate style layers render a bus stop, so both need to be dealt
-    // with: "poi_transit" (bus/rail/airport's own dedicated label style — turned off outright,
-    // since this app has no rail/airport stops to preserve it for) AND the generic
-    // rank-tiered POI layers poi_r1/poi_r7/poi_r20 (every other POI class, restaurants/shops/
-    // parks/etc. included — icon-image keys off the same "class" field, so "bus" renders there
-    // too; a per-layer filter excluding class "bus" removes just that, not the whole layer).
-    // `once('load', ...)` because the style loads asynchronously and setLayoutProperty/setFilter
-    // throw if called before it's ready.
-    basemapLayer.getMaplibreMap().once('load', (event) => {
-      const glMap = event.target
-      if (glMap.getLayer('poi_transit')) glMap.setLayoutProperty('poi_transit', 'visibility', 'none')
-      ;(['poi_r1', 'poi_r7', 'poi_r20'] as const).forEach((layerId) => {
-        const existingFilter = glMap.getFilter(layerId)
-        // MapLibre's own FilterSpecification type doesn't allow nesting a filter expression
-        // (itself validly typed as FilterSpecification) as an element of a new "all" — the cast
-        // works around that type-only restriction; nesting "all" inside "all" is valid at runtime.
-        if (existingFilter) {
-          glMap.setFilter(
-            layerId,
-            ['all', existingFilter, ['!=', ['get', 'class'], 'bus']] as unknown as Parameters<typeof glMap.setFilter>[1],
-          )
-        }
-      })
-    })
+    const basemapLayer = L.maplibreGL({ style: BASEMAP_STYLE_URL }).addTo(map)
+    // `once('load', ...)` because the style loads asynchronously (see hideBasemapBusStops)
+    basemapLayer.getMaplibreMap().once('load', (event) => hideBasemapBusStops(event.target))
 
     UGA_CAMPUS_BOUNDARIES.forEach((campus) => {
       // interactive: true (unlike every other decorative-only layer here) so hovering the
@@ -2725,6 +2734,21 @@ export function MapPage() {
     setActiveLegIndex(0)
   }
 
+  function enter3d() {
+    const map = mapRef.current
+    if (!map) return
+    const center = map.getCenter()
+    setView3dStart({ lat: center.lat, lng: center.lng, zoom: map.getZoom() })
+    setViewMode('3d')
+  }
+
+  // Back to the Leaflet map, looking where the 3D view was left.
+  function exit3d() {
+    const view = view3dRef.current
+    if (mapRef.current && view) mapRef.current.setView([view.lat, view.lng], view.zoom, { animate: false })
+    setViewMode('2d')
+  }
+
   function handleRecenter() {
     setIsFollowingUser(true)
     if (mapRef.current && currentUserLocation) {
@@ -2857,6 +2881,15 @@ export function MapPage() {
   return (
     <S.Root>
       <S.MapContainer ref={containerRef} />
+      {viewMode === '3d' && view3dStart && (
+        <Suspense fallback={null}>
+          <MapView3D
+            initialView={view3dStart}
+            onViewChange={(view) => (view3dRef.current = view)}
+            showRoute={showRouteIn3d}
+          />
+        </Suspense>
+      )}
       {pickingFor === 'return' && pendingPickIntentRef.current && (
         <S.PickToast>
           {pendingPickIntentRef.current.hint}
@@ -2890,7 +2923,11 @@ export function MapPage() {
               size="lg"
               aria-pressed={directionsPanelOpen}
               aria-label={t('map.directions.button')}
-              onClick={() => setDirectionsPanelOpen(true)}
+              onClick={() => {
+                // directions draw on the 2D map
+                if (viewMode === '3d') exit3d()
+                setDirectionsPanelOpen(true)
+              }}
             >
               <FontAwesomeIcon icon={faRoute} />
             </IconButton>
@@ -2900,11 +2937,25 @@ export function MapPage() {
               size="lg"
               aria-pressed={searchPanelOpen}
               aria-label={t('map.search.button')}
-              onClick={() => setSearchPanelOpen(true)}
+              onClick={() => {
+                // a search result flies the 2D map to the building
+                if (viewMode === '3d') exit3d()
+                setSearchPanelOpen(true)
+              }}
             >
               <FontAwesomeIcon icon={faMagnifyingGlass} />
             </IconButton>
           </S.SearchButtonSlot>
+          <S.ViewModeButtonSlot>
+            <IconButton
+              size="lg"
+              aria-pressed={viewMode === '3d'}
+              aria-label={viewMode === '3d' ? t('map.view3d.show2d') : t('map.view3d.show3d')}
+              onClick={viewMode === '3d' ? exit3d : enter3d}
+            >
+              <FontAwesomeIcon icon={viewMode === '3d' ? faMap : faCube} />
+            </IconButton>
+          </S.ViewModeButtonSlot>
         </>
       )}
 
