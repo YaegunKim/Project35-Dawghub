@@ -56,7 +56,16 @@ export const category = {
   // 3D map view (MapView3D): the parts of an extruded bus that aren't its route colour, and the
   // opaque building extrusions buses pass behind
   bus3d: { glass: '#1f2a33', roof: '#f1f1ec' },
-  building3d: '#d9d6d0',
+  building3d: {
+    brick: '#a65a43',
+    brickDark: '#84443a',
+    limestone: '#d9cfbd',
+    concrete: '#c2bfb8',
+    glass: '#33414d',
+    roof: '#6b6e70',
+    roofLight: '#8d8f8e',
+    roofWarm: '#7d7368',
+  },
   // Each Community board gets its own accent color (like Everytime/Karrot's per-section
   // color identity) so the board list and each board's own chrome read as visually
   // distinct areas of the app, not one undifferentiated gray forum shell.

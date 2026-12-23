@@ -1,7 +1,13 @@
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useQuery } from '@tanstack/react-query'
-import { Map as MaplibreMap, NavigationControl, type GeoJSONSource, type MapLayerMouseEvent } from 'maplibre-gl'
+import {
+  Map as MaplibreMap,
+  NavigationControl,
+  type ExpressionSpecification,
+  type GeoJSONSource,
+  type MapLayerMouseEvent,
+} from 'maplibre-gl'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { brand, category } from '../../design-system/colors'
@@ -135,6 +141,84 @@ function brighten(hex: string) {
 
 const EMPTY = { type: 'FeatureCollection' as const, features: [] }
 
+// Facade materials, picked per building from its feature id — Athens and campus lean brick.
+// The basemap has no material data, so this is variety, not a survey.
+const FACADES = [
+  { id: 'facade-brick', wall: category.building3d.brick, glass: category.building3d.glass },
+  { id: 'facade-brick-dark', wall: category.building3d.brickDark, glass: category.building3d.glass },
+  { id: 'facade-limestone', wall: category.building3d.limestone, glass: category.building3d.glass },
+  { id: 'facade-concrete', wall: category.building3d.concrete, glass: category.building3d.glass },
+]
+// id % 7 → facade index: four brick, two limestone, one concrete
+const FACADE_BY_BUCKET = [0, 0, 1, 0, 2, 2, 3]
+const ROOF_COLORS = [category.building3d.roof, category.building3d.roofLight, category.building3d.roofWarm]
+const ROOF_THICKNESS_M = 0.6
+
+// One storey of wall with a window, tiled over a building's sides by fill-extrusion-pattern.
+function facadeImage(wall: string, glass: string): ImageData | null {
+  const size = 32
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = wall
+  ctx.fillRect(0, 0, size, size)
+  // a darker course at each floor line
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.14)'
+  ctx.fillRect(0, size - 3, size, 3)
+  // window with a pale frame and sill
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)'
+  ctx.fillRect(8, 6, 16, 20)
+  ctx.fillStyle = glass
+  ctx.fillRect(9, 7, 14, 18)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.18)'
+  ctx.fillRect(9, 7, 14, 6)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)'
+  ctx.fillRect(15, 7, 2, 18)
+  return ctx.getImageData(0, 0, size, size)
+}
+
+// The basemap's flat grey blocks → opaque buildings with windowed walls and a separate roof.
+// Opaque matters beyond looks: the style draws them at 80% opacity, through which buses behind
+// would show as ghosts instead of being hidden.
+function styleBuildings(map: MaplibreMap) {
+  const layer = map.getLayer('building-3d')
+  if (!layer) return
+  for (const facade of FACADES) {
+    const image = facadeImage(facade.wall, facade.glass)
+    if (image && !map.hasImage(facade.id)) map.addImage(facade.id, image, { pixelRatio: 2 })
+  }
+  const bucket: ExpressionSpecification = ['%', ['to-number', ['id'], 0], FACADE_BY_BUCKET.length]
+  map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 1)
+  map.setPaintProperty('building-3d', 'fill-extrusion-pattern', [
+    'match',
+    bucket,
+    ...FACADE_BY_BUCKET.flatMap((facade, i) => [i, FACADES[facade].id]),
+    FACADES[0].id,
+  ] as ExpressionSpecification)
+  // The pattern also covers the top face; a solid roof slab sits on it — directly above the walls
+  // in the layer order, so the labels drawn after them stay on top.
+  const layers = map.getStyle().layers
+  const above = layers[layers.findIndex((l) => l.id === 'building-3d') + 1]?.id
+  map.addLayer({
+    id: 'building-roof-3d',
+    type: 'fill-extrusion',
+    source: 'openmaptiles',
+    'source-layer': 'building',
+    minzoom: layer.minzoom,
+    filter: ['all', ['!', ['has', 'hide_3d']], ['>', ['get', 'render_height'], 0]],
+    paint: {
+      'fill-extrusion-base': ['get', 'render_height'],
+      'fill-extrusion-height': ['+', ['get', 'render_height'], ROOF_THICKNESS_M],
+      'fill-extrusion-color': ['match', ['%', ['to-number', ['id'], 0], ROOF_COLORS.length], 0, ROOF_COLORS[0], 1, ROOF_COLORS[1], ROOF_COLORS[2]],
+      'fill-extrusion-opacity': 1,
+    },
+  }, above)
+  // Low afternoon sun from the south-west, so neighbouring walls shade differently.
+  map.setLight({ anchor: 'map', position: [1.4, 220, 40], intensity: 0.45, color: '#fff8ee' })
+}
+
 export function MapView3D({ initialView, onViewChange, showRoute }: Props) {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -177,12 +261,7 @@ export function MapView3D({ initialView, onViewChange, showRoute }: Props) {
 
     map.once('load', () => {
       hideBasemapBusStops(map)
-      // Opaque buildings: the style draws them at 80% opacity, through which buses behind would
-      // show as ghosts instead of being hidden.
-      if (map.getLayer('building-3d')) {
-        map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 1)
-        map.setPaintProperty('building-3d', 'fill-extrusion-color', category.building3d)
-      }
+      styleBuildings(map)
       // Routes and stops lie on the ground, under the buildings; buses go above them in the
       // layer order but share the 3D depth buffer, so a building in front still hides a bus.
       const beneath = map.getLayer('building-3d') ? 'building-3d' : undefined

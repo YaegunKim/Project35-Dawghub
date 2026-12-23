@@ -570,15 +570,6 @@ export function MapPage() {
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
   const [view3dStart, setView3dStart] = useState<MapViewState | null>(null)
   const view3dRef = useRef<MapViewState | null>(null)
-  // The 2D bus layer's prefs rule (prefsShowRoute in the map effect), for the 3D view's routes.
-  const showRouteIn3d = useCallback(
-    (name: string, running: Set<string>) =>
-      !busPrefs.hideAll &&
-      busPrefs.favoriteRoutes.includes(name) &&
-      !busPrefs.disabledRoutes.includes(name) &&
-      (!busPrefs.operatingOnly || running.has(name)),
-    [busPrefs.hideAll, busPrefs.favoriteRoutes, busPrefs.disabledRoutes, busPrefs.operatingOnly],
-  )
   const athensTransitPrefs = useFavorites(MAP_ATHENS_TRANSIT_FAVORITES_KEY)
   const [athensRouteNames, setAthensRouteNames] = useState<string[]>([])
 
@@ -613,6 +604,19 @@ export function MapPage() {
   // Which UGA route's detail view is open inside the bus sheet — null shows the merged list.
   // Not persisted: transient browsing state, unlike favoriteRoutes.
   const [selectedBusRoute, setSelectedBusRoute] = useState<string | null>(null)
+  // Which routes the 3D view draws. A route open in the dock wins, like the 2D preview. Otherwise
+  // the 2D layer's prefs rule (prefsShowRoute in the map effect) — except that with no favourites
+  // it falls back to every running route instead of an empty map: the 3D view exists to watch
+  // buses, and 2D's opt-in default left it showing nothing at all.
+  const showRouteIn3d = useCallback(
+    (name: string, running: Set<string>) => {
+      if (selectedBusRoute != null) return name === selectedBusRoute
+      if (busPrefs.hideAll || busPrefs.disabledRoutes.includes(name)) return false
+      if (busPrefs.favoriteRoutes.length === 0) return running.has(name)
+      return busPrefs.favoriteRoutes.includes(name) && (!busPrefs.operatingOnly || running.has(name))
+    },
+    [selectedBusRoute, busPrefs.hideAll, busPrefs.favoriteRoutes, busPrefs.disabledRoutes, busPrefs.operatingOnly],
+  )
   const [selectedAthensRoute, setSelectedAthensRoute] = useState<string | null>(null)
   // Set when a stop row is tapped inside a route's detail view — flies the map there and shows
   // every route serving that stop (see focusStop in the map-mount effect), not just the one
@@ -2620,6 +2624,10 @@ export function MapPage() {
   function handleBusDockDragStart(event: ReactPointerEvent<HTMLDivElement>) {
     busDockDragStartY.current = event.clientY
     busDockDragBaseHeightPx.current = busSheetRef.current?.getBoundingClientRect().height ?? BUS_DOCK_PEEK_PX
+    // Pin the box at its current height before $dragging lifts the max-height ceiling to 80vh:
+    // an open list or detail view is taller than its 42vh ceiling, so lifting the ceiling alone
+    // let the box spring up to its full content height on a mere press, before any pointermove.
+    if (busSheetRef.current) busSheetRef.current.style.height = `${busDockDragBaseHeightPx.current}px`
     busDockDragLastMove.current = { y: event.clientY, t: event.timeStamp }
     busDockDragVelocity.current = 0
     setBusDockDragging(true)
