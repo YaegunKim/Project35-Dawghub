@@ -2584,10 +2584,12 @@ export function MapPage() {
   // writes) and transitions the `height` property directly from where the drag left off to that
   // real target — a property whose start and end values are both fully known, so there's no
   // phantom intermediate value for the animation to pass through.
-  function settleBusDock() {
+  // fromHeightPx is measured by the caller BEFORE the final state commits: when nothing set an
+  // inline height (a drag too short to reach pointermove), the box already sits at its new
+  // natural size by the time this runs, and measuring here would animate from the target to itself.
+  function settleBusDock(fromHeightPx: number) {
     const el = busSheetRef.current
     if (!el) return
-    const fromHeightPx = el.getBoundingClientRect().height
     el.style.height = ''
     const targetHeightPx = el.getBoundingClientRect().height
     el.style.height = `${fromHeightPx}px`
@@ -2654,10 +2656,11 @@ export function MapPage() {
     busDockDragBaseHeightPx.current = null
     const velocity = busDockDragVelocity.current
     busDockDragVelocity.current = 0
+    const releaseHeightPx = busSheetRef.current?.getBoundingClientRect().height ?? 0
 
     if (startY == null || baseHeight == null) {
       flushSync(() => setBusDockDragging(false))
-      settleBusDock()
+      settleBusDock(releaseHeightPx)
       return
     }
 
@@ -2667,14 +2670,13 @@ export function MapPage() {
     const flickedDown = velocity < -BUS_DOCK_FLICK_VELOCITY_PX_MS
     const isTap = Math.abs(draggedUp) < BUS_DOCK_DRAG_THRESHOLD_PX && !flickedUp && !flickedDown
 
-    // Barely any movement (and no flick) is a plain tap, not a drag. Non-detail: toggle the
-    // current state (handle-tap convenience). Detail: no-op — a route's detail view has no
-    // "expanded" flag of its own to flip, and a tap shouldn't dismiss it.
+    // Barely any movement (and no flick) is a plain tap, not a drag, and leaves the dock as it
+    // was — only a drag or flick resizes it. A tap used to toggle peek/expanded, which read as the
+    // sheet jumping up on its own whenever the handle was merely touched ("핸들 클릭시 모달이
+    // 갑자기 높아지는 버그").
     let dismissDetail = false
     let nextExpanded: boolean | null = null
-    if (isTap) {
-      if (!inDetail) nextExpanded = !busDockExpanded
-    } else {
+    if (!isTap) {
       // Past the tap threshold, the decision is "which of the two states is this drag actually
       // closer to" (the live height at release vs. the midpoint between peek and expanded) rather
       // than a small fixed distance — a small fixed threshold meant almost any real drag committed
@@ -2707,7 +2709,7 @@ export function MapPage() {
       if (dismissDetail) clearBusSelection()
       if (nextExpanded != null) setBusDockExpanded(nextExpanded)
     })
-    settleBusDock()
+    settleBusDock(releaseHeightPx)
   }
 
   function closeDirectionsPanel() {

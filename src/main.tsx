@@ -14,6 +14,26 @@ import './i18n'
 
 Amplify.configure(outputs)
 
+// vite-plugin-pwa's autoUpdate activates a new service worker as soon as it installs, but the
+// page that's open keeps running the old precached build — so an installed app showed a deploy
+// only on the launch after next. Reload into the new build once it takes over (not on the very
+// first install, when there was no old build), and check again whenever the app comes back to
+// the foreground, to catch deploys made while it sat in the background.
+if ('serviceWorker' in navigator) {
+  let controlled = navigator.serviceWorker.controller != null
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (controlled) window.location.reload()
+    controlled = true
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    navigator.serviceWorker
+      .getRegistration()
+      .then((registration) => registration?.update())
+      .catch(() => {})
+  })
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>

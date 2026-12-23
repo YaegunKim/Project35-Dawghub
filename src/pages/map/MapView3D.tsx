@@ -35,7 +35,7 @@ const BUS_POLL_INTERVAL_MS = 8000
 const STALE_JUMP_MS = BUS_POLL_INTERVAL_MS * 2
 // MapLibre counts zoom in 512 px tiles, Leaflet in 256 px: the same view is one level lower.
 const LEAFLET_ZOOM_OFFSET = 1
-const PITCH = 60
+const PITCH = 45
 // Below this zoom a real-size bus is a few pixels — draw dots instead of bodies.
 const EXTRUSION_MIN_ZOOM = 14.5
 // Updating the bus source re-tiles it in a worker; ~30 fps is smooth and cheap.
@@ -171,7 +171,9 @@ export function MapView3D({ initialView, onViewChange, showRoute }: Props) {
       attributionControl: { compact: true },
     })
     mapRef.current = map
-    map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right')
+    // Top-left: the bottom edge is under MapPage's bus dock, the right edge under its buttons.
+    // The compass also tilts (drag it up/down) and resets the view when tapped.
+    map.addControl(new NavigationControl({ visualizePitch: true }), 'top-left')
 
     map.once('load', () => {
       hideBasemapBusStops(map)
